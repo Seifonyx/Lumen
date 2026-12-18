@@ -25,6 +25,7 @@ Both share the same Google/Firebase account and Firestore data. The native app w
   - **Not verified yet:**
     - The app has not been compiled; only CI can build it. Watch it for iOS 26 API errors.
     - On the phone: sidebar feel, and the stutter log after 0.7.2.
+  - **0.7.2's first CI run** failed one UI test on the compact iPhone, and it was the test's fault: the sidebar is now lazy, so a chat row below the fold isn't in the accessibility tree. UI tests now find chats with `sidebarRow(_:)`, which scrolls until the row exists.
   - **Next:** merge #174 once green. Fix any CI failures on #175, merge it, publish, then pull the diagnostics log again.
 - **In progress: 0.7.2, branch `native/smoother-0.7.2`, with fixes from the first real diagnostics** (pulled over USB 2026-12-18 from 0.7.1: 70 events, one session).
   - **What the log showed:**

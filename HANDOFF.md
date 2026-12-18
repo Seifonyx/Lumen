@@ -18,12 +18,17 @@ Both share the same Google/Firebase account and Firestore data. The native app w
   - Shard setup took about 4 min: artifact download and unpack about 2 min, `brew install xcodegen` 1.8 min.
   - `xcodebuild test-without-building -project` re-resolved every Swift package for 3.75 min before the first test.
   - The tests themselves ran 777 s (sync) and 944 s (features).
-- **Changed:**
-  - Shards run the build's `.xctestrun`, so they need no XcodeGen and resolve no packages. See `test_command` in `ios/scripts/test_simulators.py`, plus `build.sh` and the workflow.
-  - The fixture is seeded once, not twice.
-  - Two short tests moved from features to sync, about 860 s each, giving shard counts 13 and 9.
-- **Checks:** Python tests pass locally, except the known Windows-only packaging test. **CI is the first real run of the `.xctestrun` path.** Compare its shard times with the numbers above.
-- **Next:** PR CI green on the exact head, then merge. If `-xctestrun` misbehaves on the hosted Mac, the project path is still the fallback when no `.xctestrun` is found.
+- **Changed:** shards run the build's `.xctestrun`, so they skip XcodeGen and package resolution. See `test_command` in `ios/scripts/test_simulators.py`, plus `build.sh` and the workflow. The fixture is now seeded once.
+- **Result on PR #166's first run (50200760565):** the `.xctestrun` path works on the hosted Mac.
+  - About 4 min less per shard: no `brew install`, and 79 s instead of 3.75 min from xcodebuild start to the first test.
+  - Test times are noisy: one test can differ 2x between runs.
+  - That run also moved two tests between shards, which made it worse. Compare groups on the same iPhone size. That move is undone; the original split is balanced within noise.
+- **Remaining overhead per shard:**
+  - About 1.5 min of the first `xcodebuild -version` waiting while the simulator boots.
+  - About 70 s for `npx firebase-tools` and the emulators.
+  - About 50 s for seeding and `simctl list`, then about 60 s for `simctl install`.
+- **The biggest variable is waiting for a Mac.** On 2026-12-18 one shard waited 26 min, and on the PR run another waited 21 min. The account has 5 concurrent macOS jobs, and Vesper's keeper holds one around the clock.
+- **Next:** PR CI green on the exact head, then merge.
 
 ## 0.6.3, updates inside Lumen (released 2026-12-18)
 

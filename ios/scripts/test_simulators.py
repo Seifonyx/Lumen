@@ -74,10 +74,11 @@ def prepared_device_is_live(prepared, inventory, profile, runtime, device_type):
     )
 
 
-# Balanced by measured time (run 50192084753, 2026-12-18: sync 777 s, features 944 s of tests), since the slower
-# group sets how long CI takes; the two short draft/key tests moved to sync (about 860 s each). Every method runs
-# exactly once on each size, with its own isolated Firebase emulator and fixture provider. Tests that feed a
-# shard's data checks (collect_artifacts.CHECKS_BY_SHARD) stay in that shard.
+# Balanced by measured time, since the slower group sets how long CI takes. Averaged over runs 50192084753 and
+# 50200760565 (2026-12-18): compact sync 808 s / features 784 s of tests, regular 887 s / 826 s. Compare groups on
+# the same iPhone size: one test can differ by 2x between sizes and between runs. Every method runs exactly once on
+# each size, with its own isolated Firebase emulator and fixture provider. Tests that feed a shard's data checks
+# (collect_artifacts.CHECKS_BY_SHARD) stay in that shard.
 SHARDS = {
     'sync': (
         'testALongHistoryLoadsOlderAndSendsOnlyBoundedRecentContext',
@@ -91,8 +92,6 @@ SHARDS = {
         'testProjectsSyncWithTheWeb',
         'testVoiceSiriAndLinksStartChats',
         'testAnUpdateIsOfferedOnceAndInstallsInPlace',
-        'testNewChatKeepsAnIndependentDraftAndRestoresIt',
-        'testRejectedProviderKeyShowsErrorAndKeepsTheDraft',
     ),
     'features': (
         'testConnectedDeleteCleansTheCloudConversation',
@@ -101,6 +100,8 @@ SHARDS = {
         'testConnectedStopPersistsPartialReplyAfterRelaunch',
         'testConnectProviderWithAValidKeyAndSend',
         'testNativeScreensInLightAndDark',
+        'testNewChatKeepsAnIndependentDraftAndRestoresIt',
+        'testRejectedProviderKeyShowsErrorAndKeepsTheDraft',
         'testAutoPicksAModelForEachMessageAndSaysWhy',
         'testMemoryIsUsedAndRepliesCanSaveToIt',
         'testAReplyKeepsGoingAfterLeavingAndNotifiesWhenDone',

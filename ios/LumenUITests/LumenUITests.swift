@@ -125,6 +125,16 @@ final class LumenUITests: XCTestCase {
 
     /// Opens the sidebar, tapping again if the first tap landed while a sheet was still closing.
     private func openSidebar() {
+        // A sidebar still sliding shut (after a delete, say) moves the chat under the tap, which then lands on the
+        // model name and opens the model list. Wait until it has gone and the chat has stopped moving.
+        _ = app.buttons["sidebarNewChat"].waitForNonExistence(timeout: 3)
+        let button = app.buttons["openSidebar"]
+        var last = button.frame
+        for _ in 0..<10 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            if button.frame == last { break }
+            last = button.frame
+        }
         for _ in 0..<3 {
             app.buttons["openSidebar"].tap()
             if app.buttons["openSettings"].waitForExistence(timeout: 3) { waitForSidebarToSettle(); return }

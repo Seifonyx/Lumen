@@ -204,10 +204,12 @@ struct ThinkingSection: View {
                 HStack(spacing: 6) {
                     Image(systemName: "lightbulb")
                         .symbolEffect(.pulse, options: .repeating, isActive: active && !reduceMotion)
+                        .accessibilityHidden(true)
                     Text(active ? "Thinking…" : "Thought process")
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .rotationEffect(.degrees(open ? 90 : 0))
+                        .accessibilityHidden(true)
                 }
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(LumenPalette.muted)
@@ -218,7 +220,6 @@ struct ThinkingSection: View {
             .accessibilityLabel(active ? "Thinking" : "Thought process")
             .accessibilityValue(open ? "Shown" : "Hidden")
             .accessibilityHint(open ? "Hides the reasoning" : "Shows the reasoning")
-            .accessibilityIdentifier("thinkingToggle")
             if open || active {
                 Text(open ? text : String(text.suffix(400)))
                     .font(.footnote)
@@ -230,7 +231,6 @@ struct ThinkingSection: View {
                     .overlay(alignment: .leading) {
                         Capsule().fill(LumenPalette.muted.opacity(0.35)).frame(width: 2)
                     }
-                    .accessibilityIdentifier("thinkingText")
             }
         }
     }

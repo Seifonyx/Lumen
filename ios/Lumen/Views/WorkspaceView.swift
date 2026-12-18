@@ -21,7 +21,9 @@ struct ModelSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
-    @State private var filters: Set<ModelFilter> = []
+    /// One filter at a time, chosen from the menu beside the title.
+    @State private var filter: ModelFilter?
+    @State private var details: ModelDetailsTarget?
     /// Providers opened or closed by hand, against their default (see `isOpen`).
     @State private var toggled: Set<String> = []
     @AppStorage("lumen.autoModel") private var autoModel = false
@@ -31,12 +33,12 @@ struct ModelSheet: View {
     @AppStorage("lumen.recentModels") private var recentText = ""
     private var favourites: Set<String> { Set(favouritesText.split(separator: "\n").map(String.init)) }
     private var health: ModelHealthSnapshot { engine.health?.snapshot() ?? .empty }
-    private var narrowing: Bool { !query.isEmpty || !filters.isEmpty }
+    private var narrowing: Bool { !query.isEmpty || filter != nil }
 
     private func matches(_ model: AIModel, _ health: ModelHealthSnapshot, _ favourites: Set<String>) -> Bool {
         let text = query.isEmpty || model.name.localizedCaseInsensitiveContains(query) || model.id.localizedCaseInsensitiveContains(query)
             || (model.provider?.name.localizedCaseInsensitiveContains(query) ?? false)
-        return text && filters.allSatisfy { $0.includes(model, health: health, favourites: favourites) }
+        return text && (filter?.includes(model, health: health, favourites: favourites) ?? true)
     }
     private func toggleFavourite(_ model: AIModel) {
         var next = favourites
@@ -83,7 +85,7 @@ struct ModelSheet: View {
                     } header: { header("Recent") }
                 }
                 let starred = shown.filter { favourites.contains($0.key) }
-                if !starred.isEmpty && !filters.contains(.favourites) {
+                if !starred.isEmpty && filter != .favourites {
                     Section {
                         ForEach(starred, id: \.key) { model in row(model, showProvider: true, health: health, favourites: favourites, place: "favourite") }
                     } header: { header("Favourites") }
@@ -95,13 +97,20 @@ struct ModelSheet: View {
             .searchable(text: $query, prompt: "Find a model or provider")
             .scrollContentBackground(.hidden)
             .background(LumenPalette.canvas)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if available.count > 1 { filterBar(available) }
-            }
             .navigationTitle("Models")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sensoryFeedback(.selection, trigger: filters)
+            .toolbar {
+                if available.count > 1 { ToolbarItem(placement: .topBarLeading) { filterMenu(available) } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .sensoryFeedback(.selection, trigger: filter)
+            .sheet(item: $details) { target in
+                ModelDetailsSheet(model: target.model, health: health, favourite: favourites.contains(target.model.key),
+                                  toggleFavourite: { toggleFavourite(target.model) }, use: {
+                    details = nil
+                    choose(target.model)
+                })
+            }
         }
         // Full height: on a small iPhone half a sheet showed only Auto and one model, under the search field.
         .presentationDetents([.large])
@@ -129,9 +138,9 @@ struct ModelSheet: View {
                     ContentUnavailableView {
                         Label("No models match", systemImage: "line.3.horizontal.decrease")
                     } description: {
-                        Text(filters.isEmpty ? "Try another name." : "Turn off a filter or try another name.")
+                        Text(filter == nil ? "Try another name." : "Show all models or try another name.")
                     } actions: {
-                        if !filters.isEmpty { Button("Clear filters") { withAnimation { filters = [] } } }
+                        if filter != nil { Button("Show all models") { withAnimation { filter = nil } } }
                     }
                     .listRowBackground(Color.clear)
                 }
@@ -171,9 +180,9 @@ struct ModelSheet: View {
             HStack(spacing: 14) {
                 Image(systemName: "sparkles")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(LumenPalette.accentOnFill)
+                    .foregroundStyle(LumenPalette.ink)
                     .frame(width: 44, height: 44)
-                    .background(LumenPalette.accent, in: .rect(cornerRadius: 13, style: .continuous))
+                    .background(LumenPalette.elevated, in: .rect(cornerRadius: 13, style: .continuous))
                     .symbolEffect(.bounce, value: autoModel)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
@@ -186,9 +195,10 @@ struct ModelSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: autoModel ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(autoModel ? LumenPalette.accent : LumenPalette.stroke)
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(LumenPalette.ink)
+                    .opacity(autoModel ? 1 : 0)
                     .accessibilityHidden(true)
             }
             .padding(.vertical, 6)
@@ -201,35 +211,27 @@ struct ModelSheet: View {
         .accessibilityIdentifier("model-auto")
     }
 
-    private func filterBar(_ available: [ModelFilter]) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(available) { filter in
-                    let on = filters.contains(filter)
-                    Button {
-                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
-                            if on { filters.remove(filter) } else { filters.insert(filter) }
-                        }
-                    } label: {
-                        Label(filter.title, systemImage: filter.symbol)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(on ? LumenPalette.accentOnFill : LumenPalette.ink)
-                            .padding(.horizontal, 12)
-                            .frame(height: 32)
-                            .background(on ? LumenPalette.accent : LumenPalette.elevated, in: .capsule)
-                            .frame(minHeight: 44)
-                            .contentShape(.capsule)
-                    }
-                    .buttonStyle(LumenPressStyle())
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                    .accessibilityHint("Shows only models that " + filter.hint + ".")
-                    .accessibilityIdentifier("modelFilter-" + filter.rawValue)
+    /// What to show, as one menu: the list stays a list, with no row of chips above it.
+    private func filterMenu(_ available: [ModelFilter]) -> some View {
+        Menu {
+            Picker("Show", selection: $filter.animation(reduceMotion ? nil : .snappy(duration: 0.25))) {
+                Label("All models", systemImage: "square.grid.2x2").tag(ModelFilter?.none)
+                ForEach(available) { option in
+                    Label(option.title, systemImage: option.symbol).tag(Optional(option))
                 }
             }
-            .padding(.horizontal, LumenSpacing.screen)
+        } label: {
+            if let filter {
+                Label(filter.title, systemImage: filter.symbol)
+                    .labelStyle(.titleAndIcon)
+                    .font(.subheadline.weight(.semibold))
+            } else {
+                Label("Filter", systemImage: "line.3.horizontal.decrease")
+            }
         }
-        .scrollIndicators(.hidden)
-        .background(LumenPalette.canvas)
+        .accessibilityLabel("Show")
+        .accessibilityValue(filter?.title ?? "All models")
+        .accessibilityIdentifier("modelFilter")
     }
 
     private func providerHeader(_ provider: AIProviderID, count: Int, open: Bool) -> some View {
@@ -242,10 +244,10 @@ struct ModelSheet: View {
                 if provider.freeTier {
                     Text("Free")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(LumenPalette.accent)
+                        .foregroundStyle(LumenPalette.muted)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(LumenPalette.selection, in: .capsule)
+                        .background(LumenPalette.elevated, in: .capsule)
                 }
                 Spacer(minLength: 4)
                 Text(count, format: .number)
@@ -296,13 +298,13 @@ struct ModelSheet: View {
                     // How quickly it started answering on this iPhone, measured, not advertised.
                     Text(measured < 10 ? String(format: "%.1f s", measured) : String(format: "%.0f s", measured))
                         .font(.caption.weight(.medium).monospacedDigit())
-                        .foregroundStyle(fast ? LumenPalette.accent : LumenPalette.muted)
+                        .foregroundStyle(LumenPalette.muted)
                         .accessibilityLabel(String(format: "Starts answering in about %.1f seconds here", measured))
                 }
                 if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(LumenPalette.accent)
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(LumenPalette.ink)
                         .accessibilityHidden(true)
                 }
             }
@@ -317,6 +319,7 @@ struct ModelSheet: View {
             Button(starred ? "Unfavourite" : "Favourite", systemImage: starred ? "star.slash" : "star") { toggleFavourite(model) }.tint(.yellow)
         }
         .contextMenu {
+            Button("Details", systemImage: "info.circle") { details = ModelDetailsTarget(model: model) }
             Button(starred ? "Remove from favourites" : "Add to favourites", systemImage: starred ? "star.slash" : "star") { toggleFavourite(model) }
         }
         .accessibilityAction(named: starred ? "Remove from favourites" : "Add to favourites") { toggleFavourite(model) }
@@ -401,5 +404,118 @@ private struct ModelTraitsLine: View {
             .lineLimit(1)
             .accessibilityElement(children: .combine)
         }
+    }
+}
+
+struct ModelDetailsTarget: Identifiable {
+    let model: AIModel
+    var id: String { model.key }
+}
+
+/// One model up close, from a touch and hold in the list: how fast it starts here, how much it remembers,
+/// what it reads and whether it thinks first, with the button to use it.
+struct ModelDetailsSheet: View {
+    let model: AIModel
+    let health: ModelHealthSnapshot
+    let favourite: Bool
+    let toggleFavourite: () -> Void
+    let use: () -> Void
+    @State private var starred: Bool?
+
+    private var isStarred: Bool { starred ?? favourite }
+
+    private var speed: (value: String, note: String) {
+        if let measured = health.measured(model) { return (String(format: "%.1f s", measured), "Measured on this iPhone") }
+        if let typical = model.provider?.typicalFirstToken { return (String(format: "About %.1f s", typical), "Typical for \(model.provider?.name ?? "this provider")") }
+        return ("Not measured", "Measured once you use it")
+    }
+
+    private var memory: String {
+        guard let window = model.contextWindow, window > 0 else { return "Not listed" }
+        if window >= 1_000_000 { return String(format: window % 1_000_000 == 0 ? "%.0fM tokens" : "%.1fM tokens", Double(window) / 1_000_000) }
+        return "\(window / 1000)K tokens"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 14) {
+                ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 52)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(model.name)
+                        .font(.system(.title3, design: .rounded, weight: .semibold))
+                        .foregroundStyle(LumenPalette.ink)
+                        .lineLimit(2)
+                    Text((model.provider?.name ?? model.providerId) + (model.provider?.freeTier == true ? " · free with your key" : ""))
+                        .font(.subheadline)
+                        .foregroundStyle(LumenPalette.muted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Button {
+                    starred = !isStarred
+                    toggleFavourite()
+                } label: {
+                    Image(systemName: isStarred ? "star.fill" : "star")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(isStarred ? Color.yellow : LumenPalette.muted)
+                        .frame(width: 44, height: 44)
+                        .background(LumenPalette.elevated, in: .circle)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(LumenPressStyle())
+                .accessibilityLabel(isStarred ? "Remove from favourites" : "Add to favourites")
+                .accessibilityIdentifier("modelDetailsFavourite")
+            }
+
+            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                GridRow {
+                    stat("Starts answering", speed.value, note: speed.note)
+                    stat("Remembers", memory)
+                }
+                GridRow {
+                    stat("Reads", model.supportsImages ? "Text and images" : "Text")
+                    stat("Thinks first", model.thinks ? "Yes" : "No", note: model.search == true ? "Searches the web" : nil)
+                }
+            }
+
+            Button(action: use) {
+                Text("Use " + model.name)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(LumenPrimaryButtonStyle())
+            .accessibilityIdentifier("modelDetailsUse")
+        }
+        .padding(.horizontal, LumenSpacing.screen)
+        .padding(.top, 28)
+        .padding(.bottom, 12)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(LumenPalette.canvas)
+        .presentationDetents([.height(420), .large])
+        .presentationDragIndicator(.visible)
+        .sensoryFeedback(.selection, trigger: isStarred)
+    }
+
+    private func stat(_ title: String, _ value: String, note: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.footnote)
+                .foregroundStyle(LumenPalette.muted)
+            Text(value)
+                .font(.system(.headline, design: .rounded))
+                .foregroundStyle(LumenPalette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            if let note {
+                Text(note)
+                    .font(.caption2)
+                    .foregroundStyle(LumenPalette.muted)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
+        .padding(14)
+        .lumenSurface(radius: 16)
+        .accessibilityElement(children: .combine)
     }
 }

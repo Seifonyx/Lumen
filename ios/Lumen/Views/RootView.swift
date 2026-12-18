@@ -13,11 +13,15 @@ struct RootView: View {
     @State private var sidebarOpen = false
     @State private var sidebarMounted = false
     @State private var sidebarProgress: CGFloat = 0
+    /// Chats, Projects or Library: where the sidebar was left, while Lumen is open.
+    @State private var sidebarTab: SidebarTab = .chats
     @State private var dragStart: CGFloat?
     @State private var dragDecided = false
     @GestureState private var dragging = false
     @State private var settingsOpen = false
     @State private var modelsOpen = false
+    /// The quick switch under the title; its "All models" opens the full list.
+    @State private var switcherOpen = false
     @State private var discardConfirmation = false
     private struct Inventory: Equatable { let account: String; let ids: Set<String> }
     private var inventory: Inventory { Inventory(account: engine.accountID, ids: Set(engine.savedConversations.map(\.id))) }
@@ -45,16 +49,13 @@ struct RootView: View {
                         engine: engine,
                         composer: composer,
                         auth: auth,
+                        tab: $sidebarTab,
                         newChat: requestNewChat,
                         search: {
                             setSidebar(false)
                             path.append(.search)
                         },
                         openDraft: { request(.draft($0)) },
-                        open: { route in
-                            setSidebar(false)
-                            path.append(route)
-                        },
                         selectConversation: requestOpenConversation,
                         settings: {
                             setSidebar(false)
@@ -119,13 +120,13 @@ struct RootView: View {
                         }
                         .sharedBackgroundVisibility(.hidden)
                         ToolbarItem(placement: .principal) {
-                            // The model you're talking to, as in the AI apps people know: tap to change it.
-                            Button { modelsOpen = true } label: {
+                            // The model you're talking to: tap for a quick switch, with the full list one row away.
+                            Button { switcherOpen = true } label: {
                                 HStack(spacing: 5) {
                                     if autoModel {
                                         Image(systemName: "sparkles")
                                             .font(.footnote.weight(.semibold))
-                                            .foregroundStyle(LumenPalette.accent)
+                                            .foregroundStyle(LumenPalette.muted)
                                             .accessibilityHidden(true)
                                     }
                                     Text(modelTitle)
@@ -145,8 +146,17 @@ struct RootView: View {
                                 Label(modelTitle, systemImage: "cpu")
                             }
                             .accessibilityLabel("Model: " + (autoModel ? "Auto" : engine.selectedModel?.name ?? "Not selected"))
-                            .accessibilityHint("Opens the complete model list with full model names.")
+                            .accessibilityHint("Shows Auto, your recent models and the full list.")
                             .accessibilityIdentifier("chooseModel")
+                            .popover(isPresented: $switcherOpen, arrowEdge: .top) {
+                                ModelSwitcher(engine: engine, connections: connections) {
+                                    // After the panel has gone, so the sheet isn't refused mid-dismissal.
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .milliseconds(350))
+                                        modelsOpen = true
+                                    }
+                                }
+                            }
                         }
                     }
                     .navigationDestination(item: $openProjectID) { id in
@@ -364,14 +374,14 @@ struct RootView: View {
         if engine.currentConversation.id == link.chatID { requests.openChat = nil; return }
         guard let chat = engine.savedConversations.first(where: { $0.id == link.chatID }) else { return }
         requests.openChat = nil
-        settingsOpen = false; modelsOpen = false; projectEditor = nil
+        settingsOpen = false; modelsOpen = false; switcherOpen = false; projectEditor = nil
         requestOpenConversation(chat)
     }
 
     private func takeRequest() {
         guard auth.hasRestored, engine.accountID == (auth.currentUser?.id ?? "device"), let next = requests.pending else { return }
         requests.pending = nil
-        settingsOpen = false; modelsOpen = false; projectEditor = nil
+        settingsOpen = false; modelsOpen = false; switcherOpen = false; projectEditor = nil
         request(.compose(next))
     }
 

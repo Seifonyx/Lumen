@@ -2,7 +2,7 @@
 
 ## Provider marks
 
-`src/lib/provider-icons.ts` contains monochrome provider marks converted from two icon sets. The marks are trademarks of their owners; Lumen uses them only to identify each provider, with no endorsement implied.
+`src/lib/provider-icons.ts` contains monochrome provider marks converted from two icon sets; the native app carries the same marks in `ios/Lumen/Assets.xcassets/ProviderIcons` (written by `ios/scripts/provider_icons.py`) and shows this licence in Settings › About › Acknowledgements. The marks are trademarks of their owners; Lumen uses them only to identify each provider, with no endorsement implied.
 
 - [@lobehub/icons-static-svg](https://github.com/lobehub/lobe-icons) 1.101.0: every provider except Scaleway and OVHcloud. MIT License, reproduced below.
 - [simple-icons](https://github.com/simple-icons/simple-icons) 16.36.0: Scaleway and OVH. CC0-1.0 (public domain dedication); see its [legal disclaimer](https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md).

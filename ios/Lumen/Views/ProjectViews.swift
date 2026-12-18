@@ -36,7 +36,7 @@ struct ProjectView: View {
                     Button { edit(project) } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(project.instructions.isEmpty ? "Add instructions" : project.instructions)
-                                .foregroundStyle(project.instructions.isEmpty ? LumenPalette.accent : LumenPalette.ink)
+                                .foregroundStyle(project.instructions.isEmpty ? LumenPalette.muted : LumenPalette.ink)
                                 .lineLimit(4)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }

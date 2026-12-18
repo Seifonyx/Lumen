@@ -1,8 +1,12 @@
 {
-  "title": "Sizing · 0.8.1",
-  "description": "Full-size buttons at the top of the chat.",
+  "title": "Sidebar · 0.9.0",
+  "description": "Chats, Projects and Library tabs in the sidebar, and a quicker model picker.",
   "notes": [
-    "The buttons at the top of the chat are back to full size: 44-point glass with clearer icons, easier to hit and easier to see.",
-    "The buttons at the bottom of the sidebar respond to every tap."
+    "The sidebar has three tabs at the bottom, Chats, Projects and Library, with New chat or New project beside them.",
+    "Sections are groups in your chat list, like Recents: touch and hold a chat, or drag it, to move it into one.",
+    "Tap the model name for a quick switch between Auto and your recent models; the full list filters from one menu.",
+    "Every provider shows its own icon, and favourite models show a star by their name.",
+    "Touch and hold a model for its details: how fast it starts answering here, how much it remembers and what it reads.",
+    "Lumen's colour is kept for the buttons that matter, like Send; everything else is calmer."
   ]
 }

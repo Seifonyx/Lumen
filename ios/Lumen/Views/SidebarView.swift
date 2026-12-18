@@ -44,21 +44,14 @@ struct SidebarView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($headingFocused)
                 Spacer()
-                Button("Search chats", systemImage: "magnifyingglass", action: search)
-                    .labelStyle(.iconOnly)
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(LumenPalette.accent)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityIdentifier("sidebarSearchButton")
             }
+            .frame(minHeight: 44)
             .padding(.horizontal, LumenSpacing.screen)
             .padding(.top, 12)
             .padding(.bottom, 8)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    row("New chat", icon: "square.and.pencil", action: newChat)
-                        .accessibilityIdentifier("sidebarNewChat")
                     row("Library", icon: "books.vertical") { open(.library) }
                         .accessibilityIdentifier("sidebar-library")
                         .padding(.bottom, 14)
@@ -96,33 +89,8 @@ struct SidebarView: View {
                 }
                 .padding(20)
             }
-
-            Divider()
-            Button(action: settings) {
-                // Your name and Settings, as in the AI apps people know; the email address stays in Settings.
-                HStack(spacing: 12) {
-                    Text(initial)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(LumenPalette.accentOnFill)
-                        .frame(width: 32, height: 32)
-                        .background(LumenPalette.accent, in: Circle())
-                        .accessibilityHidden(true)
-                    Text(auth.currentUser?.displayName ?? "Settings")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(LumenPalette.ink)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(systemName: "gearshape")
-                        .foregroundStyle(LumenPalette.muted)
-                        .accessibilityHidden(true)
-                }
-                .padding(.horizontal, 8)
-            }
-            .buttonStyle(LumenRowButtonStyle())
-            .accessibilityLabel((auth.currentUser?.displayName).map { "\($0), Settings" } ?? "Settings")
-            .accessibilityIdentifier("openSettings")
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            // The list scrolls on under the dock's glass.
+            .safeAreaInset(edge: .bottom, spacing: 0) { dock }
         }
         .background(LumenPalette.canvas)
         .accessibilityElement(children: .contain)
@@ -338,6 +306,65 @@ struct SidebarView: View {
             ConversationActions(chat: conv, engine: engine, projects: projects, rename: { renaming = conv },
                                 delete: { pendingDeletion = conv }, newSection: { sectionEditor = .new(moving: conv.id) })
         }
+    }
+
+    // MARK: Dock
+
+    /// You, search and a new chat, together where your thumb rests: one strip of glass at the foot of the sidebar.
+    private var dock: some View {
+        let count = engine.historyConversations.count
+        return GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                Button(action: settings) {
+                    Text(initial)
+                        .font(.system(.subheadline, design: .rounded, weight: .bold))
+                        .foregroundStyle(LumenPalette.ink)
+                        .frame(width: 50, height: 50)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }
+                .buttonStyle(LumenPressStyle())
+                .accessibilityLabel((auth.currentUser?.displayName).map { "\($0), Settings" } ?? "Settings")
+                .accessibilityIdentifier("openSettings")
+
+                Button(action: search) {
+                    HStack(spacing: 9) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(LumenPalette.muted)
+                            .accessibilityHidden(true)
+                        // How much there is to search, as a hint of what the field reaches.
+                        Text(count > 1 ? "Search \(count) chats" : "Search")
+                            .font(.body)
+                            .foregroundStyle(LumenPalette.muted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .contentShape(.capsule)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                }
+                .buttonStyle(LumenPressStyle())
+                .accessibilityLabel("Search chats")
+                .accessibilityHint("Finds chats by their names and messages.")
+                .accessibilityIdentifier("sidebarSearchButton")
+
+                Button(action: newChat) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(LumenPalette.accentOnFill)
+                        .frame(width: 50, height: 50)
+                        .glassEffect(.regular.tint(LumenPalette.accent).interactive(), in: .circle)
+                }
+                .buttonStyle(LumenPressStyle())
+                .accessibilityLabel("New chat")
+                .accessibilityIdentifier("sidebarNewChat")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
     }
 
     private var initial: String {

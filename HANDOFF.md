@@ -21,7 +21,7 @@ Both share the same Google/Firebase account and Firestore data. The native app w
     - Sidebar motion, in `RootView.setSidebar` and the drag.
     - Compact `LumenBarButton` toolbar buttons, using `.sharedBackgroundVisibility(.hidden)`.
   - **Sync:** the sections list is `nativeSections` on `modelRouter/{uid}` (mergeFields only). A chat's section is `nativeSection` on its chat document, sent through the metadata outbox. Firestore rules are unchanged.
-  - **Waiting on the owner:** a reference screenshot for the sidebar's Search and New chat. They asked for something original, not a copy of Claude.
+  - **Sidebar dock:** account, "Search N chats" and New chat sit in one glass strip at the foot of the sidebar; the list scrolls under it. The owner's reference was Claude's sidebar, and they asked that it not be copied. It replaces the top search icon, the New chat row and the Settings row, and keeps their UI-test identifiers.
   - **Not verified yet:**
     - The app has not been compiled; only CI can build it. Watch it for iOS 26 API errors.
     - On the phone: sidebar feel, and the stutter log after 0.7.2.

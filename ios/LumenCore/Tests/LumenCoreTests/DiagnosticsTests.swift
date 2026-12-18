@@ -154,3 +154,34 @@ import Testing
         #expect(keys.writes == 1)
     }
 }
+
+@Suite @MainActor struct SavingTests {
+    final class CountingStore: ConversationStore {
+        var saves = 0
+        var last: ChatSnapshot?
+        func load(accountID: String) throws -> ChatSnapshot { ChatSnapshot() }
+        func save(_ snapshot: ChatSnapshot, accountID: String) throws { saves += 1; last = snapshot }
+    }
+
+    @Test func manyCloudChangesAreSavedOnce() {
+        let store = CountingStore()
+        let engine = ChatEngine(store: store)
+        let before = store.saves
+        engine.batchingSaves {
+            for n in 0..<200 {
+                engine.applyRemoteMetadata(Conversation(id: "chat-\(n)", messages: [ChatMessage(role: .user, content: "Q\(n)")]))
+            }
+            engine.applyRemoteDeletion(chatID: "chat-3")
+        }
+        #expect(store.saves == before + 1, "The first sync after launch must not save the whole history once per chat")
+        #expect(store.last?.conversations.count == 199)
+    }
+
+    @Test func savesOutsideABatchStillHappenAtOnce() {
+        let store = CountingStore()
+        let engine = ChatEngine(store: store)
+        let before = store.saves
+        engine.applyRemoteMetadata(Conversation(id: "one", messages: [ChatMessage(role: .user, content: "Q")]))
+        #expect(store.saves == before + 1)
+    }
+}

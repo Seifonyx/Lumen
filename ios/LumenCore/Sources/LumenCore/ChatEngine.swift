@@ -51,6 +51,8 @@ public struct HistoryLoadTicket: Sendable {
     /// lands after a newer one.
     @ObservationIgnored private let saveQueue = DispatchQueue(label: "lumen.chat-save", qos: .userInitiated)
     @ObservationIgnored private var streamingSaveInFlight = false
+    @ObservationIgnored private var savesDeferred = 0
+    @ObservationIgnored private var saveWaiting = false
     @ObservationIgnored private var streamingTask: Task<Void, Never>?
     @ObservationIgnored private var generation: UUID?
     @ObservationIgnored private var cacheReadable = true
@@ -928,8 +930,21 @@ public struct HistoryLoadTicket: Sendable {
         }
     }
 
+    /// Applies many changes with one save at the end. The cloud's first sync delivers every chat at once, and
+    /// saving the whole history after each one froze the screen.
+    public func batchingSaves(_ body: () -> Void) {
+        savesDeferred += 1
+        body()
+        savesDeferred -= 1
+        if savesDeferred == 0 && saveWaiting {
+            saveWaiting = false
+            _ = write()
+        }
+    }
+
     @discardableResult private func write() -> Bool {
         guard cacheReadable else { errorMessage = "The saved chat cache could not be read. Free storage and reopen Lumen before sending."; return false }
+        if savesDeferred > 0 { saveWaiting = true; return true }
         do {
             let snapshot = snapshot()
             let started = ContinuousClock.now

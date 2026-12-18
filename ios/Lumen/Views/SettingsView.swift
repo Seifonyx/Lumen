@@ -137,6 +137,7 @@ struct ProvidersView: View {
         .scrollContentBackground(.hidden)
         .background(LumenPalette.canvas)
         .navigationTitle("Router")
+        .diagnosticsScreen("providers")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -216,6 +217,7 @@ private struct ProviderConnectionView: View {
         .scrollContentBackground(.hidden)
         .background(LumenPalette.canvas)
         .navigationTitle(provider.name)
+        .diagnosticsScreen("provider")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             key = connections.savedKey(provider: provider)

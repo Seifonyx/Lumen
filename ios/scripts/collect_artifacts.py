@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Verify all 4 isolated iPhone UI shards and one exact-commit IPA before publication."""
+"""Verify the exact-commit IPA for publication, and (in full mode) all 4 isolated iPhone UI shards.
+
+A release publishes once Swift tests, both builds and this IPA check pass; the iPhone UI shards keep running
+afterwards and report on the pull request. `--release-only` is that check; the full check backs `full-tests`.
+"""
 import argparse
 import hashlib
 import json
@@ -20,6 +24,29 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_simulators import SHARDS as UI_SHARDS
 TEST_COUNTS = {shard: len(names) for shard, names in UI_SHARDS.items()}
+
+
+def verify_release(source, expected_commit):
+    """The release folder, after checking the IPA is native Lumen, from this commit, and matches its manifest."""
+    release = source / f'native-ios-{expected_commit}-release' / 'release'
+    manifest = json.loads((release / 'build-manifest.json').read_text())
+    ipa = release / 'Lumen.ipa'
+    if manifest['sourceCommit'] != expected_commit:
+        raise ValueError('Artifact source does not match the publishing commit')
+    if manifest['bundleIdentifier'] != 'io.github.seifonyx.lumen' or manifest['platform'] != 'iPhoneOS' or manifest['architecture'] != 'arm64':
+        raise ValueError('Not a native Lumen iPhone artifact')
+    if tuple(map(int, manifest['minimumOSVersion'].split('.'))) < (26, 0):
+        raise ValueError('Invalid native deployment target')
+    if ipa.stat().st_size != manifest['size'] or hashlib.sha256(ipa.read_bytes()).hexdigest() != manifest['sha256']:
+        raise ValueError('IPA does not match its own build manifest')
+    return release
+
+
+def collect_release(source, destination, expected_commit):
+    release = verify_release(source, expected_commit)
+    destination.mkdir(parents=True, exist_ok=False)
+    shutil.copytree(release, destination / 'release')
+    shutil.copytree(source / f'native-ios-{expected_commit}-release' / 'logs', destination / 'logs/release')
 
 
 def collect(source, destination, expected_commit):
@@ -52,17 +79,7 @@ def collect(source, destination, expected_commit):
 
     # Archive only once, concurrently with the independently seeded simulator runs.
     # A missing shard or missing/incorrect checks cannot be concealed by a good IPA.
-    release = source / f'native-ios-{expected_commit}-release' / 'release'
-    manifest = json.loads((release / 'build-manifest.json').read_text())
-    ipa = release / 'Lumen.ipa'
-    if manifest['sourceCommit'] != expected_commit:
-        raise ValueError('Artifact source does not match the publishing commit')
-    if manifest['bundleIdentifier'] != 'io.github.seifonyx.lumen' or manifest['platform'] != 'iPhoneOS' or manifest['architecture'] != 'arm64':
-        raise ValueError('Not a native Lumen iPhone artifact')
-    if tuple(map(int, manifest['minimumOSVersion'].split('.'))) < (26, 0):
-        raise ValueError('Invalid native deployment target')
-    if ipa.stat().st_size != manifest['size'] or hashlib.sha256(ipa.read_bytes()).hexdigest() != manifest['sha256']:
-        raise ValueError('IPA does not match its own build manifest')
+    release = verify_release(source, expected_commit)
     destination.mkdir(parents=True, exist_ok=False)
     shutil.copytree(release, destination / 'release')
     for (profile, shard), folder in selected.items():
@@ -77,7 +94,12 @@ def main():
     parser.add_argument('--artifacts', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--source-commit', required=True)
+    parser.add_argument('--release-only', action='store_true', help='Check only the IPA, not the UI shards')
     args = parser.parse_args()
+    if args.release_only:
+        collect_release(args.artifacts, args.output, args.source_commit)
+        print('Verified the exact-commit IPA; the iPhone UI shards report separately')
+        return
     collect(args.artifacts, args.output, args.source_commit)
     print('Verified both iPhone sizes, all four isolated UI shards, Swift and exact-commit IPA')
 

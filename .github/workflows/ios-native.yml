@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
 
 jobs:
-  # A merge whose iPhone code is exactly what its pull request's run already built and tested on both iPhone
-  # sizes publishes that verified build, instead of spending another half hour rebuilding and retesting it.
+  # A merge whose iPhone code is exactly what its pull request's run already built and checked publishes that
+  # verified build, instead of rebuilding it.
   # Anything else (a stale branch, a manual run, an expired artifact) runs everything below, as before.
   reuse:
     name: Reuse the pull request's verified build
@@ -223,10 +223,33 @@ jobs:
             !ios/build/DerivedData/Logs
           key: native-rel-dd-v1-${{ github.sha }}
 
+  # What a release waits for: Swift tests, both builds and the exact-commit IPA, about ten minutes. The iPhone UI
+  # shards keep running and report on the pull request; a pull request labelled `full-tests` (a big redesign) is
+  # published only once they have all passed (scripts/reuse_pr_run.py).
+  release:
+    name: Verify the release IPA
+    needs: [core, simulator, package]
+    if: ${{ !cancelled() && needs.core.result == 'success' && needs.simulator.result == 'success' && needs.package.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: native-ios-${{ github.sha }}-release
+          path: native-artifacts/native-ios-${{ github.sha }}-release
+      - name: Verify the IPA's source, platform and SHA-256
+        run: python3 ios/scripts/collect_artifacts.py --release-only --artifacts native-artifacts --output native-verified --source-commit "${{ github.sha }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-native-ios-${{ github.sha }}
+          path: native-verified/
+          retention-days: 7
+
   verify:
     name: Verify all four iPhone shards and release IPA
-    needs: [core, build, package]
-    if: ${{ !cancelled() && needs.core.result == 'success' && needs.build.result == 'success' && needs.package.result == 'success' }}
+    needs: [release, build]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -236,19 +259,19 @@ jobs:
           pattern: native-ios-${{ github.sha }}-*
           path: native-artifacts
       - name: Verify coverage, emulator data, screenshots and IPA SHA-256
-        run: python3 ios/scripts/collect_artifacts.py --artifacts native-artifacts --output native-verified --source-commit "${{ github.sha }}"
+        run: python3 ios/scripts/collect_artifacts.py --artifacts native-artifacts --output native-tested --source-commit "${{ github.sha }}"
       - uses: actions/upload-artifact@v6
         with:
-          name: verified-native-ios-${{ github.sha }}
-          path: native-verified/
+          name: tested-native-ios-${{ github.sha }}
+          path: native-tested/
           retention-days: 7
 
   publish:
     name: Publish native SideStore build
-    needs: [reuse, verify]
+    needs: [reuse, release]
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) &&
-      (needs.verify.result == 'success' || needs.reuse.outputs.run != '') }}
+      (needs.release.result == 'success' || needs.reuse.outputs.run != '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

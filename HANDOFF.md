@@ -7,13 +7,14 @@ Updated 2026-12-18. Supersedes every earlier checkpoint in this file.
 Lumen is the owner's private AI workspace.
 
 - **Web app:** https://lumen-chat.web.app. Invite-only; Firebase project `the-model-router`. React + TypeScript + Vite in `src/`. Chat with free and bring-your-own-key models, documents, knowledge, GitHub coding. **Fixes only; new features go to the iPhone app.**
-- **Native iPhone app:** SwiftUI, iOS 26+, in `ios/`. Bundle `io.github.seifonyx.lumen`. Unsigned IPA installed by the owner through **SideStore**. This is where active work happens.
+- **Native iPhone app:** SwiftUI, iOS 26+, in `ios/`. Bundle `io.github.seifonyx.lumen`. Unsigned IPA; the owner runs it inside **LiveContainer** (installed by AltStore). This is where active work happens.
 
 Both share the same Google/Firebase account and Firestore data. The native app writes chats in the web's schema, keeping web-only fields.
 
 ## Now
 
-- **No branch in progress.** Main is at the #166 merge. Next is the owner installing 0.6.3 into LiveContainer (see below), then their list of missing Lumen features.
+- **No branch in progress.** Next is the big update (Phase 5 below), waiting on the owner's go-ahead for 0.7.0.
+- **The source is now called "Lumen"** (#168), not "Lumen Native". The source identifier `io.github.seifonyx.lumen.native.source` is unchanged, so anyone who already added the source keeps it. `publish.py` keeps the source's own name.
 - **Faster native CI (#166, merged 2026-12-18):** shards run the build's `.xctestrun`, so they skip `brew install xcodegen` and Swift package resolution. That saves about 3.5–5 min per shard; the slowest shard went from 30.2 to 25.2 min.
   - Test times are noisy, and one test can differ 2x between runs. Compare shard groups on the same iPhone size. The original sync/features split is balanced within noise.
   - **Waiting for a Mac is still the biggest variable:** 20–26 min on three of today's runs. The account has 5 concurrent macOS jobs, and Vesper's keeper holds one around the clock.
@@ -38,7 +39,8 @@ Both share the same Google/Firebase account and Firestore data. The native app w
   - iPhone 13 Pro, iOS 27.2.1.
   - AltStore 2.3.4; no SideStore.
   - LiveContainer 3.8.0, installed by AltStore (team `7938U8PBVR`, bundle `com.kdt.livecontainer.7938U8PBVR`).
-  - **Lumen is not installed yet**, neither standalone nor in LiveContainer.
+  - **Lumen 0.6.3 is installed in LiveContainer** (checked over USB 2026-12-18): `Documents/Applications/io.github.seifonyx.lumen.app`, `LCPatchRevision` 7, its own data container, and it has launched (Preferences and Application Support/Lumen exist). It keeps its own bundle ID.
+  - **Inside LiveContainer, app extensions and system entry points don't reach Lumen:** widgets, Control Center and Action-button controls, Siri/Shortcuts and a share extension all belong to the host app. So Phase 3's share extension is dropped.
   - A standalone AltStore install would get suffix `7938U8PBVR`, which has no Firebase client, so Lumen would crash at launch. Inside LiveContainer, Lumen keeps its own ID.
 - **Reaching the phone:** `D:/Development/Tools/pmd` (pymobiledevice3) over USB.
   - Its CLI JSON is garbled on Windows, so use the Python API with asyncio (`InstallationProxyService`, `HouseArrestService` for `com.kdt.livecontainer.7938U8PBVR`).
@@ -74,20 +76,33 @@ Plan artifact: https://claude.ai/artifact/GRPpkuK6yMvdAaeFsCpom9
 | 1 | iOS 26 shell | done (0.4.x) |
 | 2 | daily-driver parity | done (0.5.x) |
 | 3 | iPhone-only features | voice, Siri, notifications and widgets done (0.6.x). **Share extension not started.** Handoff to the web was deferred because the web can't open a chat from a link. |
-| 4 | proposed: iPhone feedback round, then speed, offline and sync reliability; hands-free voice conversation; faster releases | not started (CI release reuse already done) |
+| 4 | proposed: iPhone feedback round, then speed, offline and sync reliability; hands-free voice conversation; faster releases | folded into Phase 5 |
+| 5 | **the big update, 0.7.x:** what the web has and the iPhone lacks (below) | planned 2026-12-18; waiting on the owner's go-ahead |
+
+### Phase 5, the big update (0.7.x)
+
+The iPhone app is a good chat shell, but it reaches 4 providers (Groq, Gemini, OpenAI, Anthropic) with no tools. The web reaches about 14 providers and has web search, research, images, documents, knowledge and coding. Each release below ships on its own, with tests in CI, and gets checked on the owner's phone over USB.
+
+1. **0.7.0, all your models.**
+   - Every provider the web supports, with the keys already in the Lumen account: OpenRouter, Cerebras, Mistral, DeepSeek, Cohere, Perplexity, GitHub Models, NVIDIA, Hugging Face, and Cloudflare through the owner's provider relay.
+   - A model picker with search, favourites, and what each model can do: images, PDFs, reasoning, web.
+   - Reasoning shown while thinking models think.
+   - **Needs the owner's OK:** it adds network endpoints, namely those providers' official APIs and the existing relay Worker. The web's adapters are in `src/lib/ai/providers.js`.
+2. **0.7.1, the web:** web search with numbered sources, using Gemini grounding like the web; read a link; summarize a YouTube video. The web's versions are in `src/lib/free-tools.ts`.
+3. **0.7.2, hands-free voice conversation:** talk, hear the reply, and Lumen listens again. It builds on 0.6.1's dictation and Read aloud.
+4. **0.7.3, make things:**
+   - Image generation, as on the web (`src/lib/images.ts`).
+   - Charts inside replies.
+   - Word, PowerPoint and Excel files to open and share (`src/lib/generate`).
+5. **0.7.4, deep research:** several searches become one report with sources (`src/lib/research.ts`).
+6. **0.7.5, knowledge:** project files that Lumen searches when answering (`src/lib/knowledge`).
+7. **Later, each its own decision:** GitHub coding, comparing models side by side, the privacy shield, prompts and assistants. Speed, offline and sync reliability go into whichever release touches that code.
 
 ## Next steps, in priority order
 
-1. **Owner installs 0.6.3 into LiveContainer and tests it on the iPhone** (Claude can check over USB). Fix whatever they report first.
-   - Mic dictation and Read aloud.
-   - "Ask Lumen" via Siri.
-   - Widgets and controls.
-   - Leave the app mid-reply, then **tap the notification**. It should open that chat. CI could not test this tap: the simulator relaunched Lumen blank, and the test now returns the ordinary way. If Lumen opens blank on a real phone, the bug is in `ReplyNotifier.userNotificationCenter(_:didReceive:)` → `LumenRequests.openChat` → `RootView.openNotifiedChat()`.
-2. **Phase 3, "Send to Lumen" share extension.** Share text, links and images into a new chat; follow the widget extension pattern (`ios/LumenWidgets`, shared code in `ios/Shared`, `project.yml` target, `package_ipa.py` validation). LiveContainer does not run app extensions, so widgets and this extension work only in a standalone install.
-3. **Phase 4:**
-   - Speed, offline and sync reliability: outbox, retry and cold start.
-   - Hands-free voice conversation mode: dictation → send → read aloud → listen again.
-   - Further CI trimming.
+1. **The owner says go (or reorders) for 0.7.0**, including the new provider endpoints. Then branch `native/all-models` from `origin/main`, bump `MARKETING_VERSION` to 0.7.0, and port the provider adapters into `LumenCore` with tests.
+2. **The phone round runs alongside:** the owner uses 0.6.3 in LiveContainer, and anything broken ships as a fix release before or with 0.7.0. Untested on the phone so far: mic dictation and Read aloud, and tapping a reply notification (if Lumen opens blank, look at `ReplyNotifier.userNotificationCenter(_:didReceive:)` → `LumenRequests.openChat` → `RootView.openNotifiedChat()`). The first update inside LiveContainer (0.6.3 → 0.7.0) also tests the self-updater for real.
+3. **The rest of Phase 5, in order** (above).
 4. **Optional web deploy** of the undeployed `src/` fixes (Deploy workflow, `presentation=canvas`).
 5. **Housekeeping:**
    - Update the public live context: `docs/lumen-context/CURRENT_STATUS.md` on branch `docs/lumen-live-context`. It still describes 0.5.x.

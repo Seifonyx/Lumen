@@ -107,6 +107,22 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 3))
     }
 
+    /// A chat row in the sidebar. The list builds only the rows on screen (it can hold hundreds of chats), so on a
+    /// small iPhone the row may be further down: scroll until it is built, down first, then back up.
+    private func sidebarRow(_ id: String, timeout: TimeInterval = 10) -> XCUIElement {
+        let row = app.buttons[id]
+        let list = app.scrollViews.containing(.button, identifier: "sidebar-library").firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        var swipes = 0
+        while Date() < deadline {
+            if row.waitForExistence(timeout: 1.5) { break }
+            guard list.exists else { continue }
+            if swipes < 6 { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
+            swipes = (swipes + 1) % 12
+        }
+        return row
+    }
+
     /// Opens the sidebar, tapping again if the first tap landed while a sheet was still closing.
     private func openSidebar() {
         for _ in 0..<3 {
@@ -418,8 +434,8 @@ final class LumenUITests: XCTestCase {
         defer { app.terminate() }
         signInAndChooseModel()
         app.buttons["openSidebar"].tap()
-        let history = app.buttons["history-long-fixture"]
-        XCTAssertTrue(history.waitForExistence(timeout: 10)); history.tap()
+        let history = sidebarRow("history-long-fixture")
+        XCTAssertTrue(history.exists); history.tap()
         // The history row is visible as soon as Firestore metadata arrives, but the
         // first 60 message documents load asynchronously. Wait for real page readiness.
         let older = app.buttons["loadEarlierMessages"]
@@ -455,7 +471,7 @@ final class LumenUITests: XCTestCase {
         // reopen the sidebar and hold again (the menu itself is what this test checks).
         for _ in 0..<3 {
             openSidebar()
-            XCTAssertTrue(target.waitForExistence(timeout: 30), "The cloud chat list must load")
+            XCTAssertTrue(sidebarRow("history-delete-fixture", timeout: 30).exists, "The cloud chat list must load")
             target.press(forDuration: 1.2)
             if app.buttons["Delete chat"].waitForExistence(timeout: 3) { break }
         }
@@ -483,8 +499,8 @@ final class LumenUITests: XCTestCase {
         XCTAssertNotEqual(composer.value as? String, "A native question")
         capture("connected-reply")
         app.buttons["openSidebar"].tap()
-        let webChat = app.buttons["history-web-fixture"]
-        XCTAssertTrue(webChat.waitForExistence(timeout: 10))
+        let webChat = sidebarRow("history-web-fixture")
+        XCTAssertTrue(webChat.exists)
         webChat.tap()
         XCTAssertTrue(app.staticTexts["An existing web reply."].waitForExistence(timeout: 15))
         enterDraft("Native follow-up")
@@ -543,7 +559,9 @@ final class LumenUITests: XCTestCase {
         defer { app.terminate() }
         signInAndChooseModel()
         app.buttons["openSidebar"].tap()
-        app.buttons["history-revision-fixture"].tap()
+        let revision = sidebarRow("history-revision-fixture")
+        XCTAssertTrue(revision.exists)
+        revision.tap()
         XCTAssertTrue(app.staticTexts["A native streamed reply."].waitForExistence(timeout: 15))
         let edit = app.buttons["Edit message"].firstMatch
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: edit)
@@ -595,8 +613,8 @@ final class LumenUITests: XCTestCase {
         defer { app.terminate() }
         signInAndChooseModel()
         app.buttons["openSidebar"].tap()
-        let row = app.buttons["history-metadata-fixture"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let row = sidebarRow("history-metadata-fixture")
+        XCTAssertTrue(row.exists)
         row.tap()
         // Firestore message documents may arrive after their chat metadata on a
         // cold iOS simulator. Wait for the actual message, not merely the sidebar

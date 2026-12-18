@@ -132,15 +132,15 @@ struct LumenBarButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(.subheadline, weight: .semibold))
-                .imageScale(.medium)
+                // The size of the system's own bar buttons: 17-point glyphs on 44-point glass.
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(active ? LumenPalette.accentOnFill : LumenPalette.ink)
-                .frame(width: 30, height: 30)
+                .frame(width: 34, height: 34)
                 .background {
                     Circle().fill(LumenPalette.accent).opacity(active ? 1 : 0)
                 }
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 40, height: 44)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(LumenPressStyle())

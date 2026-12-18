@@ -79,13 +79,13 @@ struct ModelSheet: View {
                 }
                 if !recent.isEmpty {
                     Section {
-                        ForEach(recent, id: \.key) { model in row(model, showProvider: true, health: health, favourites: favourites) }
+                        ForEach(recent, id: \.key) { model in row(model, showProvider: true, health: health, favourites: favourites, place: "recent") }
                     } header: { header("Recent") }
                 }
                 let starred = shown.filter { favourites.contains($0.key) }
                 if !starred.isEmpty && !filters.contains(.favourites) {
                     Section {
-                        ForEach(starred, id: \.key) { model in row(model, showProvider: true, health: health, favourites: favourites) }
+                        ForEach(starred, id: \.key) { model in row(model, showProvider: true, health: health, favourites: favourites, place: "favourite") }
                     } header: { header("Favourites") }
                 }
                 providerSections(shown: shown, total: all.count, health: health, favourites: favourites)
@@ -268,7 +268,8 @@ struct ModelSheet: View {
         .accessibilityIdentifier("modelProvider-" + provider.rawValue)
     }
 
-    private func row(_ model: AIModel, showProvider: Bool, health: ModelHealthSnapshot, favourites: Set<String>) -> some View {
+    /// `place` names a shortcut list (Recent, Favourites) a model also appears in, so each row keeps its own identifier.
+    private func row(_ model: AIModel, showProvider: Bool, health: ModelHealthSnapshot, favourites: Set<String>, place: String? = nil) -> some View {
         let selected = !autoModel && engine.selectedModel?.id == model.id && engine.selectedModel?.providerId == model.providerId
         let starred = favourites.contains(model.key)
         let measured = health.measured(model)
@@ -310,7 +311,7 @@ struct ModelSheet: View {
         }
         .buttonStyle(.plain)
         .listRowBackground(selected ? LumenPalette.selection : LumenPalette.surface)
-        .accessibilityIdentifier("model-" + model.providerId + "-" + model.id)
+        .accessibilityIdentifier("model-" + (place.map { $0 + "-" } ?? "") + model.providerId + "-" + model.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .swipeActions(edge: .leading) {
             Button(starred ? "Unfavourite" : "Favourite", systemImage: starred ? "star.slash" : "star") { toggleFavourite(model) }.tint(.yellow)

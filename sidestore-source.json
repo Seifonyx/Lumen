@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.6.3",
+          "date": "2026-12-18",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.6.3/Lumen.ipa",
+          "size": 7625046,
+          "sha256": "04d2200c6a0cc963e7b1accbe261d6b9c722b7b9905d67e5d27e5422dcf0fd7a",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Lumen tells you when a new version is out and, in LiveContainer, installs it without a new IPA.\n\n\u2022 When a new version is out, Lumen shows what's new. Later, find it in Settings \u203a About.\n\u2022 In LiveContainer, tap Update: Lumen downloads and checks the new version, then opens LiveContainer's list. Open Lumen there to finish. Your chats and settings stay.\n\u2022 Installed with AltStore or SideStore? Update hands the new version to the store that installed Lumen."
+        },
+        {
           "version": "0.6.2",
           "date": "2026-11-14",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.6.2/Lumen.ipa",

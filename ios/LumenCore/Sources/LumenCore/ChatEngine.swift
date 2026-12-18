@@ -23,6 +23,10 @@ public struct HistoryLoadTicket: Sendable {
     public var projectInstructions: [String: String] = [:]
     /// Project names by ID, for the memory note in a project's chats.
     public var projectNames: [String: String] = [:]
+    /// The sidebar sections you made, in order.
+    public private(set) var sections: [ChatSection] = []
+    /// Called after you change the sections here, so they can be saved with the account.
+    @ObservationIgnored public var onSectionsChanged: (([ChatSection]) -> Void)?
     /// The account's personalization. Memory is off until an account's settings arrive: a device without an
     /// account has nowhere to keep memories.
     public var personalization: Personalization = { var value = Personalization(); value.memory = false; return value }()
@@ -113,6 +117,19 @@ public struct HistoryLoadTicket: Sendable {
         }
     }
 
+    /// Where this chat's versions part ways: its first message that not every version shares, which is where the
+    /// version switcher sits (the edited question or the new answer). Nil with one version.
+    public func branchMessageID(for chatID: String) -> String? {
+        let all = versions(for: chatID)
+        guard all.count > 1 else { return nil }
+        let current = chatID == currentConversation.id ? currentConversation : all.first { $0.id == chatID }
+        guard let messages = current?.messages.filter({ $0.role != .system }), !messages.isEmpty else { return nil }
+        let others = all.filter { $0.id != chatID }.map { $0.messages.filter { $0.role != .system }.map(\.id) }
+        var index = 0
+        while index < messages.count, others.allSatisfy({ index < $0.count && $0[index] == messages[index].id }) { index += 1 }
+        return messages[min(index, messages.count - 1)].id
+    }
+
     public func searchConversations(query: String, scope: HistoryScope = .active) -> [ConversationSearchResult] {
         ConversationSearch.results(query: query, scope: scope, conversations: savedConversations, visible: historyConversations)
     }
@@ -137,6 +154,68 @@ public struct HistoryLoadTicket: Sendable {
     /// Moves a chat (all its versions) into a project, or out of any project with nil.
     @discardableResult public func moveConversation(id: String, toProject projectID: String?) -> Bool {
         updateMetadata(id: id, patch: ChatMetadataPatch(project: ProjectAssignment(projectID: projectID)))
+    }
+
+    /// Moves a chat (all its versions) into a sidebar section, or out of any section with nil.
+    @discardableResult public func moveConversation(id: String, toSection sectionID: String?) -> Bool {
+        if let sectionID, !sections.contains(where: { $0.id == sectionID }) { return false }
+        return updateMetadata(id: id, patch: ChatMetadataPatch(section: SectionAssignment(sectionID: sectionID)))
+    }
+
+    @discardableResult public func addSection(name: String, symbol: String = ChatSection.symbols[0]) -> ChatSection? {
+        guard let name = ChatSection.cleanName(name) else {
+            errorMessage = "Use a section name between 1 and \(ChatSection.maximumNameLength) characters."
+            return nil
+        }
+        let section = ChatSection(name: name, symbol: ChatSection.symbols.contains(symbol) ? symbol : ChatSection.symbols[0])
+        guard setSections(sections + [section]) else { return nil }
+        return section
+    }
+
+    @discardableResult public func updateSection(id: String, name: String, symbol: String) -> Bool {
+        guard let index = sections.firstIndex(where: { $0.id == id }) else { return false }
+        guard let name = ChatSection.cleanName(name) else {
+            errorMessage = "Use a section name between 1 and \(ChatSection.maximumNameLength) characters."
+            return false
+        }
+        var next = sections
+        next[index].name = name
+        if ChatSection.symbols.contains(symbol) { next[index].symbol = symbol }
+        return setSections(next)
+    }
+
+    /// Removes a section. Its chats stay, outside any section.
+    @discardableResult public func deleteSection(id: String) -> Bool {
+        guard sections.contains(where: { $0.id == id }) else { return false }
+        for chat in historyConversations where chat.sectionId == id {
+            _ = updateMetadata(id: chat.id, patch: ChatMetadataPatch(section: SectionAssignment(sectionID: nil)))
+        }
+        return setSections(sections.filter { $0.id != id })
+    }
+
+    @discardableResult public func moveSection(id: String, by offset: Int) -> Bool {
+        guard let index = sections.firstIndex(where: { $0.id == id }) else { return false }
+        let target = index + offset
+        guard sections.indices.contains(target) else { return false }
+        var next = sections
+        next.swapAt(index, target)
+        return setSections(next)
+    }
+
+    /// The account's sections as saved elsewhere (another device): replaces the list without sending it back.
+    public func applyRemoteSections(_ remote: [ChatSection]) {
+        guard remote != sections else { return }
+        sections = remote
+        _ = write()
+    }
+
+    private func setSections(_ next: [ChatSection]) -> Bool {
+        let before = sections
+        sections = next
+        guard write() else { sections = before; return false }
+        errorMessage = nil
+        onSectionsChanged?(next)
+        return true
     }
 
     private func updateMetadata(id: String, patch: ChatMetadataPatch) -> Bool {
@@ -202,6 +281,7 @@ public struct HistoryLoadTicket: Sendable {
         revision.lineageRootID = original.lineageRootID ?? original.id
         revision.parentConversationID = original.id
         revision.projectId = original.projectId
+        revision.sectionId = original.sectionId
         revision.inheritedMessageIDs = Set(prefix.map(\.id))
         revision.revisionLabel = editedText == nil ? "New response" : "Edited message"
         revision.pinned = original.pinned
@@ -907,7 +987,8 @@ public struct HistoryLoadTicket: Sendable {
     private func snapshot() -> ChatSnapshot {
         ChatSnapshot(conversations: savedConversations, selectedModel: selectedModel,
                      pendingMessages: pendingMessages, pendingDeletions: pendingDeletions,
-                     pendingMetadata: pendingMetadata, selectedConversationID: isTemporary ? regularSelectedID : currentConversation.id)
+                     pendingMetadata: pendingMetadata, selectedConversationID: isTemporary ? regularSelectedID : currentConversation.id,
+                     sections: sections)
     }
 
     /// While a reply is written: saved every couple of seconds away from the main thread, skipping a save while the
@@ -972,6 +1053,7 @@ public struct HistoryLoadTicket: Sendable {
         pendingMessages = [:]
         pendingDeletions = []
         pendingMetadata = [:]
+        sections = []
         selectedModel = nil
         contextOmittedMessageCount = 0
         contextOmittedAttachmentCount = 0
@@ -987,6 +1069,7 @@ public struct HistoryLoadTicket: Sendable {
             pendingMessages = snapshot.pendingMessages
             pendingDeletions = snapshot.pendingDeletions
             pendingMetadata = snapshot.pendingMetadata ?? [:]
+            sections = snapshot.sections ?? []
             for ci in savedConversations.indices {
                 // Older caches had names without an attachment field. A decoded empty
                 // list already records that the web references could not be used here.

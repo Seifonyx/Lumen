@@ -67,6 +67,7 @@ import LumenCore
         engine.personalization = { var off = Personalization(); off.memory = false; return off }()
         projects = []
         engine.projectInstructions = [:]
+        engine.onSectionsChanged = nil
         retryTask?.cancel(); retryTask = nil; retryState.reset()
         draining?.cancel()
         draining = nil
@@ -123,11 +124,16 @@ import LumenCore
         accountListener = db.collection("modelRouter").document(userID).addSnapshotListener { [weak self] snapshot, _ in
             guard let snapshot else { return }
             let settings = snapshot.data()?["settings"] as? [String: Any]
+            let sections = SectionCodec.sections(from: snapshot.data()?["nativeSections"])
+            let confirmed = !snapshot.metadata.isFromCache
             let projects = ProjectSettings.projects(from: settings)
             let personalization = Personalization(settings: settings)
             Task { @MainActor [weak self] in
                 guard let self, self.epoch == ticket else { return }
                 self.projects = projects
+                if let sections { self.engine.applyRemoteSections(sections) }
+                // Sections made on this iPhone before the account had any are sent up once the server confirms none.
+                else if confirmed, !self.engine.sections.isEmpty { self.saveSections(self.engine.sections) }
                 self.personalization = personalization
                 self.engine.personalization = personalization
                 self.engine.projectInstructions = Dictionary(projects.map { ($0.id, $0.instructions) }, uniquingKeysWith: { first, _ in first })
@@ -144,6 +150,7 @@ import LumenCore
                 self.engine.memories = memories
             }
         }
+        engine.onSectionsChanged = { [weak self] sections in self?.saveSections(sections) }
         engine.onMemoryOperations = { [weak self] operations, chatID, projectID in
             Task { @MainActor [weak self] in await self?.apply(operations, chatID: chatID, projectID: projectID) }
         }
@@ -504,6 +511,17 @@ extension CloudChatSync {
                 if let error { continuation.resume(throwing: error) } else { continuation.resume() }
             })
         }
+    }
+
+    /// Saves the sidebar sections with the account. Only `nativeSections` changes, so the web's own fields are kept.
+    /// Firestore keeps the write while offline and sends it when the connection is back.
+    func saveSections(_ sections: [ChatSection]) {
+        guard let accountID else { return }
+        Diagnostics.log(.sync, "sections_saved", ["count": sections.count])
+        db.collection("modelRouter").document(accountID)
+            .setData(["nativeSections": SectionCodec.fields(sections)], mergeFields: ["nativeSections"]) { error in
+                if let error { Diagnostics.log(.sync, "sections_failed", ["error": Diagnostics.kind(error)], level: .warning) }
+            }
     }
 
     func savePersonalization(_ value: Personalization) async throws {

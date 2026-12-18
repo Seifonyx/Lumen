@@ -5,6 +5,8 @@ import LumenCore
 struct MessageRow: View {
     let message: ChatMessage
     let canRevise: Bool
+    /// The chat's version switcher, on the message where its versions part ways.
+    var version: VersionChoice? = nil
     var modelName: String? = nil
     let edit: () -> Void
     let regenerate: () -> Void
@@ -104,6 +106,9 @@ struct MessageRow: View {
 
     private var actions: some View {
         HStack(spacing: 2) {
+            if isUser, let version {
+                VersionSwitcher(choice: version).padding(.trailing, 6)
+            }
             if !message.content.isEmpty {
                 Button(copied ? "Copied" : "Copy message", systemImage: copied ? "checkmark" : "doc.on.doc", action: copy)
                     .accessibilityIdentifier("copy-" + message.id)
@@ -120,6 +125,10 @@ struct MessageRow: View {
                         .foregroundStyle(reading ? LumenPalette.accent : LumenPalette.muted)
                         .accessibilityIdentifier("readAloud-" + message.id)
                     ShareLink(item: message.content) { Label("Share message", systemImage: "square.and.arrow.up") }
+                }
+                if let version {
+                    Spacer(minLength: 8)
+                    VersionSwitcher(choice: version)
                 }
             }
         }

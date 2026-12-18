@@ -19,6 +19,8 @@ public struct Conversation: Identifiable, Codable, Sendable, Equatable {
     public var revisionLabel: String?
     /// The web project this chat belongs to (`projectId` on the chat document), if any.
     public var projectId: String?
+    /// The sidebar section this chat is kept in (`nativeSection` on the chat document), if any.
+    public var sectionId: String?
     public let createdAt: Date
     public var updatedAt: Date
 

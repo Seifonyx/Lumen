@@ -45,6 +45,7 @@ public enum WebChatCodec {
         result.parentConversationID = documentID(fields["nativeParent"])
         result.revisionLabel = fields["nativeVersionLabel"] as? String
         if let project = fields["projectId"] as? String, !project.isEmpty { result.projectId = project }
+        if let section = fields["nativeSection"] as? String, !section.isEmpty { result.sectionId = section }
         return result
     }
     public static func message(id: String, fields: [String: Any]) throws -> ChatMessage {
@@ -78,6 +79,7 @@ public enum WebChatCodec {
         if let archived = patch.archived { fields["archived"] = archived }
         // The web treats a missing or null projectId as "no project".
         if let project = patch.project { fields["projectId"] = project.projectID ?? NSNull() }
+        if let section = patch.section { fields["nativeSection"] = section.sectionID ?? NSNull() }
         return fields
     }
     public static func append(chat: Conversation, messageIDs: Set<String>, remote: [String: Any]?,
@@ -144,6 +146,7 @@ public enum WebChatCodec {
             if let root = chat.lineageRootID { metadata["nativeRoot"] = root }
             if let parent = chat.parentConversationID { metadata["nativeParent"] = parent }
             if let label = chat.revisionLabel { metadata["nativeVersionLabel"] = label }
+            if let section = chat.sectionId { metadata["nativeSection"] = section }
         }
         if let model = chat.selectedModelId { metadata["model"] = model }
         if let provider = chat.selectedProviderId { metadata["nativeProvider"] = provider }

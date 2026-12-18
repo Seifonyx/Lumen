@@ -49,7 +49,8 @@ final class LumenUITests: XCTestCase {
         let panel = app.buttons["sidebarNewChat"]
         XCTAssertTrue(backdrop.waitForExistence(timeout: 5))
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
-        backdrop.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // The dimmed chat slides right with the sidebar open: only its left edge is on screen.
+        backdrop.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5),
                       "Tapping the exposed chat must close the sidebar")
         XCTAssertTrue(app.buttons["openSidebar"].isHittable)
@@ -567,19 +568,23 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(versions.waitForExistence(timeout: 10))
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: versions)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed)
+        XCTAssertEqual(versions.label, "Version 3 of 3")
+        capture("message-versions-switcher")
         versions.tap()
-        XCTAssertTrue(app.navigationBars["Versions"].waitForExistence(timeout: 10),
-                      "Version history must open a stable, accessible picker")
         let originalVersion = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@", "Version 1 · Original")
         ).firstMatch
         XCTAssertTrue(originalVersion.waitForExistence(timeout: 10),
-                      "The original version must be selectable after edit and regeneration")
+                      "The versions list must offer the original after edit and regeneration")
         originalVersion.tap()
-        XCTAssertTrue(app.navigationBars["Versions"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Original revision question"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Edited revision question"].exists)
+        XCTAssertFalse(app.buttons["versionPrevious"].isEnabled, "The first version has nothing before it")
         capture("message-versions-original")
+        // The arrows step through versions in place.
+        app.buttons["versionNext"].tap()
+        XCTAssertTrue(app.staticTexts["Edited revision question"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["conversationVersions"].label, "Version 2 of 3")
         settings()
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 15))
     }
@@ -610,6 +615,23 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Renamed training chat"].waitForExistence(timeout: 5))
         row.press(forDuration: 1)
         app.buttons["Pin"].tap()
+        // Sections: make one from a chat's menu, which moves the chat into it; fold it away and back.
+        row.press(forDuration: 1)
+        app.buttons["Move to section"].tap()
+        app.buttons["New section…"].tap()
+        let sectionName = app.textFields["sectionName"]
+        XCTAssertTrue(sectionName.waitForExistence(timeout: 5))
+        sectionName.typeText("Training")
+        app.buttons["saveSection"].tap()
+        let section = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "section-")).firstMatch
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        XCTAssertEqual(section.label, "Training, 1 chat")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        capture("sidebar-sections")
+        section.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "A folded section hides its chats")
+        section.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.press(forDuration: 1)
         app.buttons["Archive"].tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))

@@ -22,6 +22,7 @@ Both share the same Google/Firebase account and Firestore data. The native app w
   - Provider icons: `ios/scripts/provider_icons.py` writes the web's vendored marks into `Assets.xcassets/ProviderIcons` (template SVG); `ProviderMark` draws them mono on a neutral tile. Licence shown in Settings › About › Acknowledgements.
   - Colour: global tint is ink, switches use system green (`LumenSwitchStyle`), selection grey is neutral; Lumen's accent stays on Send, the sidebar action, primary buttons and message links.
   - Not verified: only `swiftc -parse` ran locally (all changed files parse); the app compiles only on CI. UI tests updated for tabs (`tab-chat|projects|library`, `projectsNewProject`), the switcher (`openModelPicker` taps `modelSwitcherAll`), and sidebar-open checks now use `openSettings`.
+  - **Idle fix (found by the full run):** `FrameWatch`'s CADisplayLink ran every frame forever, so XCTest waited ~60 s for idle after many steps (the 0.8.1 and 0.9 timeouts) and the phone stayed at full refresh rate. It now runs only ~4 s after a screen change, scroll or sidebar slide, and while a reply streams. Toolbar glass now sits on the buttons (no separately sized glass shapes). Tab text scales with Dynamic Type (icons only at accessibility sizes; audit flagged the cap). Re-tapping the open tab pops to its first page.
   - **Next:** push, PR with `full-tests`, fix compile errors CI finds, merge on "Verify the release IPA", check feed. Then: UI tests start signed in (launch argument).
 
 ## 0.6.3, updates inside Lumen (released 2026-12-18)

@@ -63,7 +63,7 @@ import LumenCore
 
     static func phase(_ active: Bool, name: String) {
         Diagnostics.log(.app, "phase", ["to": name, "footprintMB": footprintMB()])
-        if active { CrashMarker.sessionActive(); hangs.resume(); frames.resume() }
+        if active { CrashMarker.sessionActive(); hangs.resume(); frames.resume(); frames.watch() }
         else { hangs.pause(); frames.pause(); CrashMarker.sessionEndedCleanly(); Diagnostics.shared.flush() }
     }
 
@@ -71,9 +71,16 @@ import LumenCore
         screens.removeAll { $0 == name }
         screens.append(name)
         Diagnostics.log(.ui, "screen", ["name": name], level: .debug)
+        frames.watch()
     }
 
-    static func disappeared(_ name: String) { screens.removeAll { $0 == name } }
+    static func disappeared(_ name: String) { screens.removeAll { $0 == name }; frames.watch() }
+
+    /// Something is moving (a scroll, a slide): watch the frames for the next few seconds.
+    static func motion() { frames.watch() }
+
+    /// A reply is being written: frames are watched for as long as it is.
+    static func streaming(_ on: Bool) { frames.streaming(on) }
 
     static func footprintMB() -> Int {
         var info = task_vm_info_data_t()
@@ -147,6 +154,9 @@ final class HangWatch: @unchecked Sendable {
 
 /// Counts frames that arrived late (a stutter while scrolling or while a reply is written). Every few seconds,
 /// a window that had visible stutter is logged with the total time lost, the worst frame, and the screen.
+/// It watches only while something moves (a screen change, a scroll, a reply being written) and a few seconds
+/// after: a display link left running kept the screen at its full refresh rate, cost battery, and kept the app
+/// from ever going idle (UI tests waited a minute at a time for it).
 @MainActor final class FrameWatch: NSObject {
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
@@ -156,13 +166,40 @@ final class HangWatch: @unchecked Sendable {
     private var lostMs = 0.0
     private var worstMs = 0.0
 
+    private var active = true
+    private var until: CFTimeInterval = 0
+    private var replying = false
+
     func start() {
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.isPaused = true
         link.add(to: .main, forMode: .common)
         self.link = link
     }
-    func pause() { link?.isPaused = true; last = 0 }
-    func resume() { link?.isPaused = false; last = 0 }
+    func pause() { active = false; stop() }
+    func resume() { active = true }
+
+    /// Watch for the next few seconds (longer if asked again meanwhile).
+    func watch(_ seconds: CFTimeInterval = 4) {
+        until = max(until, CACurrentMediaTime() + seconds)
+        run()
+    }
+
+    func streaming(_ on: Bool) {
+        replying = on
+        if on { run() } else { watch() }
+    }
+
+    private func run() {
+        guard active, let link, link.isPaused else { return }
+        last = 0
+        link.isPaused = false
+    }
+
+    private func stop() {
+        link?.isPaused = true
+        last = 0
+    }
 
     @objc private func tick(_ link: CADisplayLink) {
         let now = link.timestamp
@@ -178,13 +215,15 @@ final class HangWatch: @unchecked Sendable {
             lostMs += (delta - expected) * 1000
             worstMs = max(worstMs, delta * 1000)
         }
-        guard now - windowStart >= 5 else { return }
+        let done = !replying && now > until
+        guard now - windowStart >= 5 || done else { return }
         if lostMs >= 50 || worstMs >= 100 {
             Diagnostics.log(.frame, "stutter", ["late": late, "frames": frames, "lostMs": lostMs, "worstMs": worstMs,
                                                 "screen": AppDiagnostics.screen, "crumbs": Array(Diagnostics.shared.breadcrumbs.suffix(4))],
                             level: lostMs >= 250 ? .warning : .info)
         }
         windowStart = now; frames = 0; late = 0; lostMs = 0; worstMs = 0
+        if done { stop() }
     }
 }
 

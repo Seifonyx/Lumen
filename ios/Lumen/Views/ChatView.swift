@@ -126,6 +126,7 @@ struct ChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(LumenPalette.canvas)
+            .onScrollPhaseChange { _, phase in if phase != .idle { AppDiagnostics.motion() } }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
             } action: { _, height in

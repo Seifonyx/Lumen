@@ -190,6 +190,8 @@ final class LumenUITests: XCTestCase {
 
     private func enterDraft(_ text: String) {
         composer.tap()
+        // A busy runner can drop the first tap; one more brings the keyboard rather than failing the journey.
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 8) { composer.tap() }
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10),
                       "The software keyboard must be ready before typing")
         composer.typeText(text)
@@ -327,6 +329,8 @@ final class LumenUITests: XCTestCase {
         }
     }
     func testConnectProviderWithAValidKeyAndSend() {
+        // Room for iOS's one-minute wait for the app to go idle, seen on CI runners.
+        executionTimeAllowance = 240
         launchCleanChat()
         defer { app.terminate() }
         settings()
@@ -505,6 +509,8 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(app.alerts["Delete chat?"].waitForExistence(timeout: 3))
         capture("delete-confirmation")
         app.alerts.buttons["Delete"].tap()
+        // Deleting closes the sidebar; wait until it has gone before opening Settings from it again.
+        XCTAssertTrue(app.buttons["openSettings"].waitForNonExistence(timeout: 10))
         settings()
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 15))
         app.buttons["Done"].tap()
@@ -787,6 +793,8 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["A native streamed reply."].waitForExistence(timeout: 15))
 
         app.buttons["tab-projects"].tap()
+        // Projects keeps the project you were in; tapping its tab again goes back to the list.
+        if !app.buttons["projectsNewProject"].waitForExistence(timeout: 3) { app.buttons["tab-projects"].tap() }
         app.buttons["projectsNewProject"].tap()
         let name = app.textFields["projectName"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))

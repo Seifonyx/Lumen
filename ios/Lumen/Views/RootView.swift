@@ -105,7 +105,8 @@ struct RootView: View {
                                     .keyboardShortcut("n", modifiers: .command)
                             }
                             .padding(.horizontal, 3)
-                            .background { Capsule().fill(.clear).frame(height: 44).glassEffect(.regular, in: .capsule) }
+                            // Glass on the pair itself, sized by it, not a separately sized shape behind it.
+                            .glassEffect(.regular, in: .capsule)
                         }
                         .sharedBackgroundVisibility(.hidden)
                         ToolbarItem(placement: .principal) {
@@ -198,7 +199,13 @@ struct RootView: View {
                 // the keyboard and for pages opened from a tab.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if showsTabBar {
-                        LumenTabBar(selection: $tab, shortcuts: shortcuts)
+                        LumenTabBar(selection: $tab, shortcuts: shortcuts) { tab in
+                            switch tab {
+                            case .chat: path.removeAll()
+                            case .projects: projectPath.removeAll()
+                            case .library: break
+                            }
+                        }
                             .padding(.top, 6)
                             .padding(.bottom, 2)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -272,6 +279,7 @@ struct RootView: View {
             else if phase == .background { dictation.stop(); readAloud.stop(); notifier.enteredBackground(); _ = composer.save(); _ = engine.checkpoint() }
         }
         .onChange(of: engine.isStreaming) { _, streaming in
+            AppDiagnostics.streaming(streaming)
             if !streaming, engine.currentConversation.historyLoaded == false { Task { await sync.loadMessages(chatID: engine.currentConversation.id) } }
         }
         .sheet(isPresented: $settingsOpen) {
@@ -329,7 +337,7 @@ struct RootView: View {
     /// The sidebar button at the top left of every tab's first page.
     private var sidebarButton: some View {
         LumenBarButton(title: "Open sidebar", symbol: "text.alignleft") { setSidebar(true) }
-            .background { Circle().fill(.clear).frame(width: 44, height: 44).glassEffect(.regular, in: .circle) }
+            .glassEffect(.regular, in: .circle)
             .accessibilityIdentifier("openSidebar")
     }
 

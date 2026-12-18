@@ -34,8 +34,11 @@ struct LumenTabShortcut: Identifiable {
 struct LumenTabBar: View {
     @Binding var selection: LumenTab
     var shortcuts: (LumenTab) -> [LumenTabShortcut] = { _ in [] }
+    /// The open tab tapped again: back to its first page, as tab bars do.
+    var reselect: (LumenTab) -> Void = { _ in }
     @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 1
 
     var body: some View {
@@ -54,7 +57,6 @@ struct LumenTabBar: View {
                     if tab != selection { select(tab) }
                 }
         )
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .sensoryFeedback(.selection, trigger: selection)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tabBar")
@@ -67,13 +69,14 @@ struct LumenTabBar: View {
     private func item(_ tab: LumenTab) -> some View {
         let on = selection == tab
         let shortcuts = self.shortcuts(tab)
-        return Button { select(tab) } label: {
+        return Button { if on { reselect(tab) } else { select(tab) } } label: {
             HStack(spacing: 7) {
                 Image(systemName: on ? tab.symbol + ".fill" : tab.symbol)
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 24)
+                    .font(.body.weight(.semibold))
+                    .frame(minWidth: 24)
                     .contentTransition(.symbolEffect(.replace))
-                if on {
+                // At the largest text sizes the names would crowd the bar; VoiceOver and Large Content still say them.
+                if on && !typeSize.isAccessibilitySize {
                     Text(tab.title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
@@ -101,6 +104,7 @@ struct LumenTabBar: View {
                 }
             }
         }
+        .accessibilityShowsLargeContentViewer { Label(tab.title, systemImage: tab.symbol) }
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityHint(shortcuts.isEmpty ? "" : "Touch and hold for recent items.")

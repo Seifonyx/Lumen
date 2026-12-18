@@ -11,34 +11,48 @@ Lumen is the owner's private AI workspace.
 
 Both share the same Google/Firebase account and Firestore data. The native app writes chats in the web's schema, keeping web-only fields.
 
-## In progress: 0.6.3, updates inside Lumen
+## In progress: faster native CI (branch `ci/faster-shards`)
 
-- **Branch `native/self-update`.** The owner wants to run Lumen in **LiveContainer** and update it without reinstalling the IPA. They approved the new network address (Lumen reads its own feed on `raw.githubusercontent.com`).
-- **Modelled on Vesper's updater** (`D:/Development/Projects/Vesper/tweak/Sources/App/About/Update.m`), but Lumen replaces its whole app folder, not one dylib.
-- **How it works:**
-  - At launch, at most every 6 h, Lumen reads `ios/sidestore-source.json`. A newer version is offered once in a sheet with What's New; afterwards it waits in Settings › About.
-  - **In LiveContainer:** Update downloads the IPA and checks its `sha256`, which `publish.py` now writes into the feed. It unpacks it with ZIPFoundation 0.9.20 and swaps Lumen's app folder, carrying `LCAppInfo.plist` minus `LCPatchRevision`. It then opens LiveContainer's list through `LCSharedUtils launchToGuestAppWithURL: livecontainer://livecontainer-launch?bundle-name=ui`.
-  - Opening Lumen from that list re-patches and signs it, because LiveContainer's `patchExecAndSignIfNeed` runs whenever the marker is missing. Data stays.
-  - LiveContainer's own `livecontainer://install` link shows "restart to install" when opened from inside a guest app, so Lumen can't use it.
-  - **With AltStore or SideStore:** the owner uses **AltStore Classic** (2.3 is current) as well as SideStore. Lumen tells them apart by the scheme each adds when signing (`altstore-<bundle ID>` or `sidestore-<bundle ID>`, the last one wins). Update then opens `altstore://install?url=<ipa>` or `sidestore://install?url=<ipa>`. Any other installer gets the IPA link.
-  - **Feed:** AltStore's source format has its own optional per-version `sha256` (`AltStoreCore/Model/AppVersion.swift`), so the new key is standard.
-  - **Checked against LiveContainer 3.8.0,** the latest stable release (2026-07-17), not only `main`.
-  - **LiveContainer's "use LiveContainer's bundle ID" option** rewrites Info.plist's `CFBundleIdentifier`. The update keeps that state. Lumen's Firebase setup crashes under that option anyway (no client for that ID), so it must stay off for Lumen.
-  - **AltStore signed with a different Apple ID** than SideStore would give Lumen a new bundle-ID suffix without a Firebase client. Lumen would crash at launch: `FirebaseClientConfiguration` → `preconditionFailure`.
-- **Code:**
-  - `LumenCore/Sources/LumenCore/AppUpdate.swift`, with tests in `AppUpdateTests.swift`.
-  - `Lumen/Services/AppUpdater.swift` and `Lumen/Views/UpdateSheet.swift`, plus the Settings row.
-  - Fixture feed and IPA in `scripts/native_test_server.py`.
-  - UI test `testAnUpdateIsOfferedOnceAndInstallsInPlace` (sync shard), which installs over a stand-in LiveContainer folder.
-  - `tests/test_self_update.py`.
-- **Checks so far:** Python tests pass locally, except the known Windows-only packaging test. Swift has not been compiled locally (no toolchain on this PC); CI is the first compile.
-- **Unverified until the owner tries it on the phone:** the real LiveContainer hand-off and re-sign, and the SideStore deep link. The first in-place update possible is 0.6.3 → the next version, because older feed entries have no checksum. The owner installs 0.6.3 into LiveContainer by hand once, from the Sources tab or the IPA.
-- **Repo:** the owner had archived `Seifonyx/Lumen` (about 2026-12-02); they approved unarchiving it on 2026-12-18, and Claude unarchived it.
-- **Next:** CI green on the PR's exact head, then merge (standing authority), then confirm 0.6.3 is in the feed with a `sha256`. Then the owner installs 0.6.3 in LiveContainer by hand, and tries the next update from inside Lumen.
+- **Goal:** the owner finds about 35–50 min per update far too slow. A one-Mac "keeper" like Vesper's was measured and **rejected for Lumen** (2026-12-18). Lumen's Mac jobs start within seconds, and its six Mac jobs run in parallel, so a keeper would take about 110 min. The account also has 5 concurrent Macs, and Vesper's keeper holds one around the clock.
+- **Measured on run 50192084753:**
+  - Shard setup took about 4 min: artifact download and unpack about 2 min, `brew install xcodegen` 1.8 min.
+  - `xcodebuild test-without-building -project` re-resolved every Swift package for 3.75 min before the first test.
+  - The tests themselves ran 777 s (sync) and 944 s (features).
+- **Changed:** shards run the build's `.xctestrun`, so they skip XcodeGen and package resolution. See `test_command` in `ios/scripts/test_simulators.py`, plus `build.sh` and the workflow. The fixture is now seeded once.
+- **Result on PR #166's first run (50200760565):** the `.xctestrun` path works on the hosted Mac.
+  - About 4 min less per shard: no `brew install`, and 79 s instead of 3.75 min from xcodebuild start to the first test.
+  - Test times are noisy: one test can differ 2x between runs.
+  - That run also moved two tests between shards, which made it worse. Compare groups on the same iPhone size. That move is undone; the original split is balanced within noise.
+- **Remaining overhead per shard:**
+  - About 1.5 min of the first `xcodebuild -version` waiting while the simulator boots.
+  - About 70 s for `npx firebase-tools` and the emulators.
+  - About 50 s for seeding and `simctl list`, then about 60 s for `simctl install`.
+- **The biggest variable is waiting for a Mac.** On 2026-12-18 one shard waited 26 min, and on the PR run another waited 21 min. The account has 5 concurrent macOS jobs, and Vesper's keeper holds one around the clock.
+- **Next:** PR CI green on the exact head, then merge.
+
+## 0.6.3, updates inside Lumen (released 2026-12-18)
+
+- Merged in #165 (`c27d1548`). Published as prerelease `native-ios-v0.6.3`, build 138. The feed carries `sha256` `04d2200c…0fd7a` and size 7625046; the downloaded IPA matched both.
+- **Behaviour:**
+  - Lumen reads its own feed (`raw.githubusercontent.com`, approved by the owner) at most every 6 h, and offers a newer version once.
+  - **In LiveContainer**, it downloads the update, checks it, and swaps its own app folder. It keeps `LCAppInfo.plist` but drops `LCPatchRevision`, so LiveContainer re-signs Lumen on the next open from its list. Then it opens that list.
+  - **Under AltStore or SideStore**, it hands the IPA to that store's `install?url=` link, telling the stores apart by the `altstore-…` or `sidestore-…` scheme each adds when signing.
+  - Code is in `LumenCore/AppUpdate.swift`, `Lumen/Services/AppUpdater.swift` and `Lumen/Views/UpdateSheet.swift`.
+- **Checked against source:** LiveContainer 3.8.0 and AltStore Classic 2.3.
+- **Unverified on the phone:** the real hand-off and re-sign. The first possible in-place update is 0.6.3 to the next version.
+- **The owner's phone (read over USB on 2026-12-18):**
+  - iPhone 13 Pro, iOS 27.2.1.
+  - AltStore 2.3.4; no SideStore.
+  - LiveContainer 3.8.0, installed by AltStore (team `7938U8PBVR`, bundle `com.kdt.livecontainer.7938U8PBVR`).
+  - **Lumen is not installed yet**, neither standalone nor in LiveContainer.
+  - A standalone AltStore install would get suffix `7938U8PBVR`, which has no Firebase client, so Lumen would crash at launch. Inside LiveContainer, Lumen keeps its own ID.
+- **Reaching the phone:** `D:/Development/Tools/pmd` (pymobiledevice3) over USB.
+  - Its CLI JSON is garbled on Windows, so use the Python API with asyncio (`InstallationProxyService`, `HouseArrestService` for `com.kdt.livecontainer.7938U8PBVR`).
+  - `pymobiledevice3 developer dvt screenshot` works.
 
 ## Current state
 
-- **Latest native release: 0.6.2.** Merged in #163; main `4b71e009`, with the feed update in `c8007ba7`. Published to both SideStore feeds as GitHub prerelease `native-ios-v0.6.2`.
+- **Latest native release: 0.6.3** (updates inside Lumen; see above). Before it, 0.6.2 shipped in #163.
   - **0.6.1 (#162):**
     - Voice dictation (on-device speech) and Read aloud.
     - Siri and Shortcuts: Ask Lumen, New Lumen chat, Talk to Lumen.
@@ -54,7 +68,7 @@ Both share the same Google/Firebase account and Firestore data. The native app w
   - Phase 2, 0.5.0–0.5.3: Projects, Auto routing, Library, Memory, Export.
 - **Nothing from 0.4 onward has been confirmed on the owner's physical iPhone.** Every check so far ran in CI simulators.
 - **Web production** was last deployed 2026-11-07 (`223b47c`). Since then, main has small web changes in `src/lib/sync.ts`, `src/lib/delete-account.ts` and a few CSS files that have **not** been deployed. Run `npm run handoff` to see the live state.
-- **No open PRs.**
+- **Open PR:** faster native CI (`ci/faster-shards`).
 
 ## The phased plan (owner's)
 
@@ -70,12 +84,12 @@ Plan artifact: https://claude.ai/artifact/GRPpkuK6yMvdAaeFsCpom9
 
 ## Next steps, in priority order
 
-1. **Owner tests 0.6.2 on the iPhone.** Fix whatever they report first.
+1. **Owner installs 0.6.3 into LiveContainer and tests it on the iPhone** (Claude can check over USB). Fix whatever they report first.
    - Mic dictation and Read aloud.
    - "Ask Lumen" via Siri.
    - Widgets and controls.
    - Leave the app mid-reply, then **tap the notification**. It should open that chat. CI could not test this tap: the simulator relaunched Lumen blank, and the test now returns the ordinary way. If Lumen opens blank on a real phone, the bug is in `ReplyNotifier.userNotificationCenter(_:didReceive:)` → `LumenRequests.openChat` → `RootView.openNotifiedChat()`.
-2. **Phase 3, "Send to Lumen" share extension.** Share text, links and images into a new chat; follow the widget extension pattern (`ios/LumenWidgets`, shared code in `ios/Shared`, `project.yml` target, `package_ipa.py` validation). Release as 0.6.3.
+2. **Phase 3, "Send to Lumen" share extension.** Share text, links and images into a new chat; follow the widget extension pattern (`ios/LumenWidgets`, shared code in `ios/Shared`, `project.yml` target, `package_ipa.py` validation). LiveContainer does not run app extensions, so widgets and this extension work only in a standalone install.
 3. **Phase 4:**
    - Speed, offline and sync reliability: outbox, retry and cold start.
    - Hands-free voice conversation mode: dictation → send → read aloud → listen again.

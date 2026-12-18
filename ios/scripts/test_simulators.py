@@ -27,6 +27,36 @@ def stage_app_for_xctest(device, app):
     run('xcrun', 'simctl', 'install', device, str(app))
 
 
+def test_command(root, device, result, shard):
+    """xcodebuild for the shard's tests, from the build's .xctestrun when there is one.
+
+    Through the project, Xcode resolves every Swift package (Firebase and the rest, from GitHub) before the first
+    test, 3.75 min on a hosted Mac (2026-12-18); the .xctestrun that build-for-testing leaves next to the app holds
+    everything the tests need, so a CI shard needs neither the packages nor the project.
+    """
+    products = root / 'build' / 'DerivedData' / 'Build' / 'Products'
+    runs = sorted(products.glob('*.xctestrun')) if products.is_dir() else []
+    if runs:
+        args = ['xcodebuild', 'test-without-building', '-xctestrun', str(runs[0])]
+    else:
+        args = ['xcodebuild', 'test-without-building', '-project', str(root / 'Lumen.xcodeproj'), '-scheme', 'Lumen',
+                '-derivedDataPath', str(root / 'build' / 'DerivedData'),
+                'CODE_SIGNING_ALLOWED=YES', 'CODE_SIGNING_REQUIRED=NO', 'CODE_SIGN_IDENTITY=-']
+    args += [
+        '-destination', f'id={device}',
+        '-resultBundlePath', str(result), '-parallel-testing-enabled', 'NO',
+        '-test-timeouts-enabled', 'YES', '-default-test-execution-time-allowance', '120',
+        '-maximum-test-execution-time-allowance', '600',
+        # Retry only failures on a transiently overloaded hosted simulator;
+        # the retry still executes every assertion and a repeated failure
+        # fails the entire shard, preserving the release gate.
+        '-retry-tests-on-failure', '-test-iterations', '2',
+    ]
+    if shard != 'all':
+        args += [f'-only-testing:LumenUITests/LumenUITests/{name}' for name in SHARDS[shard]]
+    return args
+
+
 def prepared_device_is_live(prepared, inventory, profile, runtime, device_type):
     """A cached setup file is only a hint, never proof a simulator still exists."""
     return (
@@ -44,9 +74,11 @@ def prepared_device_is_live(prepared, inventory, profile, runtime, device_type):
     )
 
 
-# Measured baseline on both iPhone sizes: each group takes about half of the
-# former 12–13 minute, 14-test serial suite. Every method runs exactly once on
-# each size, with its own isolated Firebase emulator and fixture provider.
+# Balanced by measured time, since the slower group sets how long CI takes. Averaged over runs 50192084753 and
+# 50200760565 (2026-12-18): compact sync 808 s / features 784 s of tests, regular 887 s / 826 s. Compare groups on
+# the same iPhone size: one test can differ by 2x between sizes and between runs. Every method runs exactly once on
+# each size, with its own isolated Firebase emulator and fixture provider. Tests that feed a shard's data checks
+# (collect_artifacts.CHECKS_BY_SHARD) stay in that shard.
 SHARDS = {
     'sync': (
         'testALongHistoryLoadsOlderAndSendsOnlyBoundedRecentContext',
@@ -130,21 +162,7 @@ def main():
             # whole shard before XCTest. XCTest launches and checks the actual app.
             app = root / 'build/DerivedData/Build/Products/Debug-iphonesimulator/Lumen.app'
             stage_app_for_xctest(device, app)
-            args = [
-                'xcodebuild', 'test-without-building', '-project', str(root / 'Lumen.xcodeproj'),
-                '-scheme', 'Lumen', '-destination', f'id={device}',
-                '-derivedDataPath', str(root / 'build' / 'DerivedData'),
-                '-resultBundlePath', str(result), '-parallel-testing-enabled', 'NO',
-                '-test-timeouts-enabled', 'YES', '-default-test-execution-time-allowance', '120',
-                '-maximum-test-execution-time-allowance', '600',
-                # Retry only failures on a transiently overloaded hosted simulator;
-                # the retry still executes every assertion and a repeated failure
-                # fails the entire shard, preserving the release gate.
-                '-retry-tests-on-failure', '-test-iterations', '2',
-                'CODE_SIGNING_ALLOWED=YES', 'CODE_SIGNING_REQUIRED=NO', 'CODE_SIGN_IDENTITY=-',
-            ]
-            if shard != 'all':
-                args += [f'-only-testing:LumenUITests/LumenUITests/{name}' for name in SHARDS[shard]]
+            args = test_command(root, device, result, shard)
             print(f'Testing {profile}/{shard}: {len(SHARDS.get(shard, ()))} selected methods', flush=True)
             with log.open('w') as stream:
                 test = subprocess.run(args, stdout=stream, stderr=subprocess.STDOUT, timeout=2000)

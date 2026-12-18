@@ -28,9 +28,11 @@ cleanup() {
 trap cleanup EXIT
 # Swift core tests run concurrently on Linux in the dedicated, required CI job.
 # Avoid compiling them twice on the expensive macOS simulator runners.
-xcodegen generate --spec project.yml
 
 if [[ -z "${LUMEN_SKIP_BUILD:-}" ]]; then
+  # Only building needs the project. A CI shard runs the build's .xctestrun, so it needs neither XcodeGen (1.8 min
+  # of brew install) nor Xcode re-resolving every Swift package (3.75 min) before its first test.
+  xcodegen generate --spec project.yml
   xcodebuild build-for-testing \
     -project Lumen.xcodeproj -scheme Lumen -configuration Debug \
     -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \

@@ -11,24 +11,18 @@ Lumen is the owner's private AI workspace.
 
 Both share the same Google/Firebase account and Firestore data. The native app writes chats in the web's schema, keeping web-only fields.
 
-## In progress: faster native CI (branch `ci/faster-shards`)
+## Now
 
-- **Goal:** the owner finds about 35–50 min per update far too slow. A one-Mac "keeper" like Vesper's was measured and **rejected for Lumen** (2026-12-18). Lumen's Mac jobs start within seconds, and its six Mac jobs run in parallel, so a keeper would take about 110 min. The account also has 5 concurrent Macs, and Vesper's keeper holds one around the clock.
-- **Measured on run 50192084753:**
-  - Shard setup took about 4 min: artifact download and unpack about 2 min, `brew install xcodegen` 1.8 min.
-  - `xcodebuild test-without-building -project` re-resolved every Swift package for 3.75 min before the first test.
-  - The tests themselves ran 777 s (sync) and 944 s (features).
-- **Changed:** shards run the build's `.xctestrun`, so they skip XcodeGen and package resolution. See `test_command` in `ios/scripts/test_simulators.py`, plus `build.sh` and the workflow. The fixture is now seeded once.
-- **Result on PR #166's first run (50200760565):** the `.xctestrun` path works on the hosted Mac.
-  - About 4 min less per shard: no `brew install`, and 79 s instead of 3.75 min from xcodebuild start to the first test.
-  - Test times are noisy: one test can differ 2x between runs.
-  - That run also moved two tests between shards, which made it worse. Compare groups on the same iPhone size. That move is undone; the original split is balanced within noise.
-- **Remaining overhead per shard:**
-  - About 1.5 min of the first `xcodebuild -version` waiting while the simulator boots.
-  - About 70 s for `npx firebase-tools` and the emulators.
-  - About 50 s for seeding and `simctl list`, then about 60 s for `simctl install`.
-- **The biggest variable is waiting for a Mac.** On 2026-12-18 one shard waited 26 min, and on the PR run another waited 21 min. The account has 5 concurrent macOS jobs, and Vesper's keeper holds one around the clock.
-- **Next:** PR CI green on the exact head, then merge.
+- **No branch in progress.** Main is at the #166 merge. Next is the owner installing 0.6.3 into LiveContainer (see below), then their list of missing Lumen features.
+- **Faster native CI (#166, merged 2026-12-18):** shards run the build's `.xctestrun`, so they skip `brew install xcodegen` and Swift package resolution. That saves about 3.5–5 min per shard; the slowest shard went from 30.2 to 25.2 min.
+  - Test times are noisy, and one test can differ 2x between runs. Compare shard groups on the same iPhone size. The original sync/features split is balanced within noise.
+  - **Waiting for a Mac is still the biggest variable:** 20–26 min on three of today's runs. The account has 5 concurrent macOS jobs, and Vesper's keeper holds one around the clock.
+  - A one-Mac keeper for Lumen was measured and rejected: about 110 min, against about 30.
+  - Remaining per-shard overhead:
+    - about 1.5 min of the first `xcodebuild -version` waiting on the simulator boot
+    - about 70 s for `npx firebase-tools` and the emulators
+    - about 50 s for seeding and `simctl list`, then about 60 s for `simctl install`
+- **Known:** a merge that touches `ios/**` without a version bump (CI-only changes) makes main's `Publish native SideStore build` fail. `publish.py` refuses with "already published from another commit; bump MARKETING_VERSION", nothing is republished, and the run shows red. That happened for #166.
 
 ## 0.6.3, updates inside Lumen (released 2026-12-18)
 
@@ -68,7 +62,7 @@ Both share the same Google/Firebase account and Firestore data. The native app w
   - Phase 2, 0.5.0–0.5.3: Projects, Auto routing, Library, Memory, Export.
 - **Nothing from 0.4 onward has been confirmed on the owner's physical iPhone.** Every check so far ran in CI simulators.
 - **Web production** was last deployed 2026-11-07 (`223b47c`). Since then, main has small web changes in `src/lib/sync.ts`, `src/lib/delete-account.ts` and a few CSS files that have **not** been deployed. Run `npm run handoff` to see the live state.
-- **Open PR:** faster native CI (`ci/faster-shards`).
+- **No open PRs.**
 
 ## The phased plan (owner's)
 

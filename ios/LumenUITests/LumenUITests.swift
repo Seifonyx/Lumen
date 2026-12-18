@@ -10,7 +10,7 @@ final class LumenUITests: XCTestCase {
 
     private func launchCleanChat(_ extraArguments: [String] = []) {
         continueAfterFailure = false
-        app.launchArguments = ["--lumen-integration", "--lumen-reset-qa", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extraArguments
+        app.launchArguments = ["--lumen-integration", "--lumen-reset-qa", "--lumen-no-drag", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extraArguments
         app.launch()
         app.launchArguments.removeAll { $0 == "--lumen-reset-qa" }
         XCTAssertTrue(app.buttons["openSidebar"].waitForExistence(timeout: 10))
@@ -793,8 +793,9 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["A native streamed reply."].waitForExistence(timeout: 15))
 
         app.buttons["tab-projects"].tap()
-        // Projects keeps the project you were in; tapping its tab again goes back to the list.
-        if !app.buttons["projectsNewProject"].waitForExistence(timeout: 3) { app.buttons["tab-projects"].tap() }
+        // Projects keeps the project you were in (its page has no tab bar); go back to the list.
+        XCTAssertTrue(app.navigationBars["Fixture project"].waitForExistence(timeout: 5))
+        app.navigationBars["Fixture project"].buttons.firstMatch.tap()
         app.buttons["projectsNewProject"].tap()
         let name = app.textFields["projectName"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))

@@ -313,14 +313,7 @@ struct SidebarView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint("Opens this chat. Touch and hold for more options.")
         .accessibilityIdentifier("history-" + conv.id)
-        .draggable(conv.id) {
-            Label(conv.title, systemImage: "bubble.left")
-                .font(LumenType.row)
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 40)
-                .background(LumenPalette.surface, in: .capsule)
-        }
+        .modifier(ChatDrag(id: conv.id, title: conv.title))
         .contextMenu {
             ConversationActions(chat: conv, engine: engine, projects: projects, rename: { renaming = conv },
                                 delete: { pendingDeletion = conv }, newSection: { sectionEditor = .new(moving: conv.id) })
@@ -370,5 +363,28 @@ struct SidebarView: View {
             .padding(.horizontal, 10)
         }
         .buttonStyle(LumenRowButtonStyle())
+    }
+}
+
+/// A chat row can be dragged onto a section. UI tests switch this off (`--lumen-no-drag`): after a touch and hold,
+/// the drag lift kept XCTest waiting a minute for the app to go idle, and no test drags rows.
+private struct ChatDrag: ViewModifier {
+    let id: String
+    let title: String
+    private static let off = ProcessInfo.processInfo.arguments.contains("--lumen-no-drag")
+
+    func body(content: Content) -> some View {
+        if Self.off {
+            content
+        } else {
+            content.draggable(id) {
+                Label(title, systemImage: "bubble.left")
+                    .font(LumenType.row)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .background(LumenPalette.surface, in: .capsule)
+            }
+        }
     }
 }

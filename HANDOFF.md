@@ -13,6 +13,19 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
+- **In progress: 0.7.1 diagnostics + stutter fixes, branch `native/diagnostics` (unmerged, not compiled with Xcode yet).** The owner updated to 0.7.0 in LiveContainer (checked over USB: 0.7.0, same `LCDataUUID`), but reports stutters and some bugs (not yet described).
+  - **Done:**
+    - `LumenCore/Diagnostics.swift`: on-device JSONL log at `Application Support/Lumen/Logs` (7 days, 8 MB), with secrets redacted.
+    - Logging covers replies (every attempt, first word, failure, end), network metrics (reuse, DNS/TLS/first byte), provider refresh, store load and slow saves.
+    - `Lumen/Services/AppDiagnostics.swift`: launch info, crash and unclean-exit markers, main-thread hang watch, frame-stutter watch, MetricKit reports, screen breadcrumbs (`.diagnosticsScreen`), and Settings › Diagnostics › Share.
+    - **Stutter fixes:** ChatView rebuilt its usable-model list with an O(n²) check on every redraw (now `connections.usableModels` plus an index). The whole chat history was saved on the main thread every 0.5 s while a reply streamed; now it saves every 2 s on a serial background queue. Provider refresh no longer rewrites Keychain or the model cache on the main thread, and launch makes one Keychain look-up.
+  - **Checks:** LumenCore has 204 tests, all passing in WSL.
+  - **Left:**
+    - Compile on CI and fix.
+    - Add `.diagnosticsScreen` to the sheets.
+    - Log sync errors (`didSet` on `CloudChatSync.errorMessage`/`keyErrorMessage`; `didSet` works on @Observable) and Auto's plan in `ChatView.send`.
+    - Write `ios/scripts/pull_phone_logs.py`. The scratchpad `lc_pull.py` pattern reads `/Documents/Data/Application/<LCDataUUID>/Library/Application Support/Lumen/Logs` through `HouseArrestService`.
+    - Bump to 0.7.1, release notes, release. Then ask the owner which bugs they saw, and read the logs.
 - **0.7.0 "all your models" is released** (#170, merged 2026-12-18). It is published as prerelease `native-ios-v0.7.0`. The feed's `sha256` `ae8d85b8…` and size 7866193 match the downloaded IPA.
   - **Waiting on the owner:** update to it from inside Lumen in LiveContainer, the first real self-update. Then check over USB that `Documents/Applications/io.github.seifonyx.lumen.app/Info.plist` reads 0.7.0 and `LCDataUUID` is still `33391A9C-…`, with chats kept.
   - **Providers:** 32, the web's `provider-config.js` list, in `LumenCore/Providers.swift`. They use three wire formats: OpenAI-compatible, Gemini and Anthropic.

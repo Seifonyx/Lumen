@@ -188,6 +188,7 @@ struct RootView: View {
         }
         .background(LumenPalette.canvas.ignoresSafeArea())
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active { AppDiagnostics.phase(true, name: "active") } else if phase == .background { AppDiagnostics.phase(false, name: "background") }
             if phase == .active { sync.retry(); notifier.becameActive() }
             // A reply being written keeps going for a while after you leave, and Lumen tells you when it's done.
             else if phase == .background { dictation.stop(); readAloud.stop(); notifier.enteredBackground(); _ = composer.save(); _ = engine.checkpoint() }

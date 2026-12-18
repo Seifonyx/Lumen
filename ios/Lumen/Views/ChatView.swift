@@ -35,7 +35,8 @@ struct ChatView: View {
     @State private var sends = 0
     @State private var memoryNoticeVisible = false
     @AppStorage("lumen.autoModel") private var autoModel = false
-    private var connectedModels: [AIModel] { connections.models.filter { connections.key(for: $0) != nil } }
+    // Kept up to date by ProviderConnections: working this out on every redraw stuttered with hundreds of models.
+    private var connectedModels: [AIModel] { connections.usableModels }
     private var hasModel: Bool { autoModel ? !connectedModels.isEmpty : connections.key(for: engine.selectedModel) != nil }
     @State private var stops = 0
     @State private var editingMessage: ChatMessage?
@@ -252,7 +253,7 @@ struct ChatView: View {
 
     private func row(_ message: ChatMessage) -> some View {
         MessageRow(message: message, canRevise: canRevise,
-                   modelName: message.modelID.map { id in connections.models.first { $0.id == id }?.name ?? id }, edit: {
+                   modelName: message.modelID.map { id in connections.model(id: id)?.name ?? id }, edit: {
             editingAccount = engine.accountID
             editingConversation = engine.currentConversation.id
             editingMessage = message

@@ -13,6 +13,22 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
+- **In progress: 0.7.1 "Smoother", branch `native/diagnostics`.** The owner updated to 0.7.0 in LiveContainer; over USB it read 0.7.0 with the same `LCDataUUID`. They report stutters and "some bugs", not yet described.
+  - **Diagnostics:**
+    - `LumenCore/Diagnostics.swift` writes an on-device JSONL log to `Application Support/Lumen/Logs`, kept 7 days and capped at 8 MB. Secrets, e-mail addresses and URL queries are redacted (tested).
+    - `Lumen/Services/AppDiagnostics.swift` adds: launch info; crash-signal and unclean-exit markers; a main-thread hang watch (250 ms and over); a frame-stutter watch; MetricKit reports; and screen breadcrumbs via `.diagnosticsScreen`.
+    - Both watches are off in UI-test runs, so XCTest can still see the app go idle.
+    - Logged events: every reply step, Auto's plan, network timings per request, provider refreshes, sync (errors shown, listener, uploads, account keys, history loads), and slow saves.
+    - Settings › Diagnostics has "Share diagnostics".
+  - **Reading it:** with the phone on USB, run `D:/Development/Tools/pmd/Scripts/python.exe ios/scripts/pull_phone_logs.py --out <scratch folder>`. It copies the logs and prints freezes, stutters, first-word times by model, failed attempts and errors. Keep pulled copies out of git.
+  - **Stutter fixes:**
+    - ChatView rebuilt its usable-model list with an O(n²) check on every redraw; it now uses `ProviderConnections.usableModels` plus an index.
+    - The whole chat history was saved on the main thread every 0.5 s while a reply streamed. Now it saves every 2 s on a serial background queue, and the final save waits for it.
+    - The cloud's first sync saved the whole history once per chat; it is now batched with `ChatEngine.batchingSaves`.
+    - Provider refreshes no longer rewrite Keychain or the model cache on the main thread.
+    - Launch makes one Keychain look-up instead of 32.
+  - **Checks:** LumenCore has 206 tests and Python 39, all passing locally. The app hasn't been compiled with Xcode yet; CI is the first check.
+  - **Next:** PR, then green CI, merge and publish. The owner updates, reproduces the problems, and the logs are pulled and read.
 - **0.7.0 "all your models" is released** (#170, merged 2026-12-18). It is published as prerelease `native-ios-v0.7.0`. The feed's `sha256` `ae8d85b8…` and size 7866193 match the downloaded IPA.
   - **Waiting on the owner:** update to it from inside Lumen in LiveContainer, the first real self-update. Then check over USB that `Documents/Applications/io.github.seifonyx.lumen.app/Info.plist` reads 0.7.0 and `LCDataUUID` is still `33391A9C-…`, with chats kept.
   - **Providers:** 32, the web's `provider-config.js` list, in `LumenCore/Providers.swift`. They use three wire formats: OpenAI-compatible, Gemini and Anthropic.
@@ -119,7 +135,7 @@ The iPhone app is a good chat shell, but it reaches 4 providers (Groq, Gemini, O
 
 ## Next steps, in priority order
 
-1. **The owner updates to 0.7.0 inside Lumen**, then the USB check above. After that, try Auto on the phone with real keys: a quick question, code, a photo, and a thinking model.
+1. **Ship 0.7.1, then read the phone's diagnostics** to find the stutters and the bugs the owner saw, and fix them.
 2. **The phone round runs alongside:** the owner uses 0.6.3 in LiveContainer, and anything broken ships as a fix release before or with 0.7.0. Untested on the phone so far: mic dictation and Read aloud, and tapping a reply notification (if Lumen opens blank, look at `ReplyNotifier.userNotificationCenter(_:didReceive:)` → `LumenRequests.openChat` → `RootView.openNotifiedChat()`). The first update inside LiveContainer (0.6.3 → 0.7.0) also tests the self-updater for real.
 3. **The rest of Phase 5, in order** (above).
 4. **Optional web deploy** of the undeployed `src/` fixes (Deploy workflow, `presentation=canvas`).

@@ -8,6 +8,7 @@ import GoogleSignIn
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        AppDiagnostics.start()
         _ = FirebaseClientConfiguration.configure()
         UserDefaults.standard.removeObject(forKey: "lumen.auth-user")
         _runtime = State(initialValue: LumenRuntime())

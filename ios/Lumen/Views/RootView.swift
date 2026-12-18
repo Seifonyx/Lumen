@@ -188,6 +188,7 @@ struct RootView: View {
         }
         .background(LumenPalette.canvas.ignoresSafeArea())
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active { AppDiagnostics.phase(true, name: "active") } else if phase == .background { AppDiagnostics.phase(false, name: "background") }
             if phase == .active { sync.retry(); notifier.becameActive() }
             // A reply being written keeps going for a while after you leave, and Lumen tells you when it's done.
             else if phase == .background { dictation.stop(); readAloud.stop(); notifier.enteredBackground(); _ = composer.save(); _ = engine.checkpoint() }
@@ -201,8 +202,9 @@ struct RootView: View {
                              settingsOpen = false
                              requestOpenConversation(chat)
                          })
+            .diagnosticsScreen("settings")
         }
-        .sheet(isPresented: $modelsOpen) { ModelSheet(engine: engine, connections: connections, sync: sync) }
+        .sheet(isPresented: $modelsOpen) { ModelSheet(engine: engine, connections: connections, sync: sync).diagnosticsScreen("models") }
         .sheet(item: $projectEditor) { target in
             ProjectEditorSheet(target: target, sync: sync) { id in
                 setSidebar(false)
@@ -249,7 +251,7 @@ struct RootView: View {
     }
 
     private func setSidebar(_ open: Bool) {
-        if open { composerFocused = false; sidebarMounted = true }
+        if open { composerFocused = false; sidebarMounted = true; AppDiagnostics.appeared("sidebar") } else { AppDiagnostics.disappeared("sidebar") }
         let animation: Animation? = reduceMotion ? nil : .interactiveSpring(response: 0.36, dampingFraction: 0.86)
         withAnimation(animation, completionCriteria: .logicallyComplete) {
             sidebarOpen = open

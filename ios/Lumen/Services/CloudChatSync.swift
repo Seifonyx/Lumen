@@ -6,9 +6,13 @@ import LumenCore
 
 @MainActor @Observable final class CloudChatSync {
     private(set) var isLoading = false
-    private(set) var errorMessage: String?
+    private(set) var errorMessage: String? {
+        didSet { if let errorMessage, errorMessage != oldValue { Diagnostics.log(.sync, "error_shown", ["message": errorMessage], level: .warning) } }
+    }
     private(set) var status = "Saved on this iPhone"
-    private(set) var keyErrorMessage: String?
+    private(set) var keyErrorMessage: String? {
+        didSet { if let keyErrorMessage, keyErrorMessage != oldValue { Diagnostics.log(.sync, "key_error_shown", ["message": keyErrorMessage], level: .warning) } }
+    }
     private(set) var isLoadingKeys = false
     /// The account's projects, live from the web's settings document.
     private(set) var projects: [LumenProject] = []
@@ -46,6 +50,7 @@ import LumenCore
     }
 
     func connect(userID: String?) {
+        Diagnostics.log(.sync, "connect", ["signedIn": userID != nil])
         #if DEBUG && targetEnvironment(simulator)
         DebugIntegration.record("cloud-connect", fields: ["signedIn": String(userID != nil)])
         #endif
@@ -84,20 +89,29 @@ import LumenCore
                 return .metadata(chat)
             } ?? []
             let failed = error != nil
+            let errorKind = error.map(Diagnostics.kind)
+            let fromCache = snapshot?.metadata.isFromCache ?? false
             Task { @MainActor [weak self] in
                 guard let self, self.epoch == ticket else { return }
                 self.isLoading = false
                 if failed {
+                    Diagnostics.log(.sync, "chats_listener_failed", ["error": errorKind ?? ""], level: .error)
                     self.errorMessage = "Cloud history could not load. Check your connection and that you used your existing Lumen Google account."
                     self.status = "Saved on this iPhone"
                     return
                 }
                 self.errorMessage = nil
-                for change in changes {
-                    switch change {
-                    case .deleted(let id): self.engine.applyRemoteDeletion(chatID: id)
-                    case .metadata(let chat): self.engine.applyRemoteMetadata(chat)
+                let started = ContinuousClock.now
+                self.engine.batchingSaves {
+                    for change in changes {
+                        switch change {
+                        case .deleted(let id): self.engine.applyRemoteDeletion(chatID: id)
+                        case .metadata(let chat): self.engine.applyRemoteMetadata(chat)
+                        }
                     }
+                }
+                if !changes.isEmpty {
+                    Diagnostics.log(.sync, "chats_changed", ["count": changes.count, "fromCache": fromCache, "applyMs": ContinuousClock.now - started])
                 }
                 self.status = "Up to date"
                 self.schedule()
@@ -192,9 +206,11 @@ import LumenCore
             #if DEBUG && targetEnvironment(simulator)
             DebugIntegration.record("cloud-key-read", fields: ["exists": String(snapshot.exists), "count": String(keys.keys.filter { !$0.contains(".") }.count)])
             #endif
+            Diagnostics.log(.sync, "account_keys", ["providers": keys.keys.filter { !$0.contains(".") }.sorted()])
             receiveKeys?(userID, keys)
         } catch {
             guard epoch == ticket else { return }
+            Diagnostics.log(.sync, "account_keys_failed", ["error": Diagnostics.kind(error)], level: .error)
             keyErrorMessage = "Your account's providers could not load. Try again, or connect a provider with its API key."
             #if DEBUG && targetEnvironment(simulator)
             let failure = error as NSError
@@ -209,7 +225,11 @@ import LumenCore
         guard let accountID, !loading.contains(chatID), !engine.isStreaming else { return }
         let session = epoch
         loading.insert(chatID)
-        defer { if epoch == session { loading.remove(chatID) } }
+        let started = ContinuousClock.now
+        defer {
+            if epoch == session { loading.remove(chatID) }
+            Diagnostics.log(.sync, "history_load", ["chat": Diagnostics.hash(chatID), "older": older, "ms": ContinuousClock.now - started])
+        }
         do {
             let reference = chats(accountID).document(chatID)
             for _ in 0..<3 {
@@ -346,6 +366,7 @@ import LumenCore
                     retryState.succeeded(chatID: operation.chatID)
                 } catch {
                     guard epoch == ticket else { return }
+                    Diagnostics.log(.sync, "upload_failed", ["chat": Diagnostics.hash(operation.chatID), "error": Diagnostics.kind(error)], level: .warning)
                     retryState.failed(chatID: operation.chatID)
                     errorMessage = (error as? WebSyncError)?.errorDescription ?? "Some changes are waiting to sync. They are saved on this iPhone and will retry automatically."
                 }

@@ -86,6 +86,13 @@ struct SettingsView: View {
                 } header: { Text("Notifications") } footer: {
                     Text("If you leave Lumen while it's writing, the reply keeps going for as long as iOS allows (usually under a minute) and you get a notification when it's ready.")
                 }
+                Section {
+                    ShareLink(item: Diagnostics.shared.export() ?? Diagnostics.defaultDirectory) {
+                        Label("Share diagnostics", systemImage: "waveform.path.ecg")
+                    }
+                } header: { Text("Diagnostics") } footer: {
+                    Text("A record of speed, failures and freezes, kept on this iPhone for 7 days. It never includes your messages or keys.")
+                }
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                     LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
@@ -130,6 +137,7 @@ struct ProvidersView: View {
         .scrollContentBackground(.hidden)
         .background(LumenPalette.canvas)
         .navigationTitle("Router")
+        .diagnosticsScreen("providers")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -209,6 +217,7 @@ private struct ProviderConnectionView: View {
         .scrollContentBackground(.hidden)
         .background(LumenPalette.canvas)
         .navigationTitle(provider.name)
+        .diagnosticsScreen("provider")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             key = connections.savedKey(provider: provider)

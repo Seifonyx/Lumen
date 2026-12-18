@@ -4,6 +4,12 @@ import Observation
 @MainActor public protocol ProviderKeyStore {
     func key(providerID: String, accountID: String) throws -> String?
     func setKey(_ key: String?, providerID: String, accountID: String) throws
+    /// Which keys exist for the account, found in one look-up. Nil means look each one up.
+    func savedProviderIDs(accountID: String) -> Set<String>?
+}
+
+public extension ProviderKeyStore {
+    func savedProviderIDs(accountID: String) -> Set<String>? { nil }
 }
 public protocol ModelCatalogClient: Sendable {
     func models(provider: AIProviderID, apiKey: String) async throws -> [AIModel]
@@ -43,6 +49,11 @@ public struct FileModelCatalogCache: ModelCatalogCache {
 
 @MainActor @Observable public final class ProviderConnections {
     public private(set) var models: [AIModel] = []
+    /// The models that can answer now (connected, with a key): kept up to date so screens never work it out per draw.
+    public private(set) var usableModels: [AIModel] = []
+    @ObservationIgnored private var usableKeys: Set<String> = []
+    @ObservationIgnored private var byID: [String: AIModel] = [:]
+    @ObservationIgnored private var cacheSave: Task<Void, Never>?
     public private(set) var connected: Set<String> = []
     public private(set) var loading: Set<String> = []
     public private(set) var errors: [String: String] = [:]
@@ -63,8 +74,38 @@ public struct FileModelCatalogCache: ModelCatalogCache {
     }
 
     public func key(for model: AIModel?) -> String? {
-        guard let model, connected.contains(model.providerId), models.contains(where: { $0.id == model.id && $0.providerId == model.providerId }) else { return nil }
+        guard let model, usableKeys.contains(model.key) else { return nil }
         return credentials[model.providerId]?.key
+    }
+    /// A model by its ID (and provider, when known), without searching the whole list.
+    public func model(id: String, provider: String? = nil) -> AIModel? {
+        if let provider { return usableKeys.contains(provider + ":" + id) ? byID[provider + ":" + id] : models.first { $0.id == id && $0.providerId == provider } }
+        return byID[id]
+    }
+
+    /// Call after any change to models, connected or credentials.
+    private func reindex() {
+        usableModels = models.filter { connected.contains($0.providerId) && credentials[$0.providerId] != nil }
+        usableKeys = Set(usableModels.map(\.key))
+        var index: [String: AIModel] = [:]
+        for model in models {
+            index[model.key] = model
+            if index[model.id] == nil { index[model.id] = model }
+        }
+        byID = index
+    }
+
+    /// Saving every provider's models takes a moment: done once things settle, away from the main thread.
+    private func saveCacheSoon() {
+        guard let cache else { return }
+        cacheSave?.cancel()
+        let account = accountID
+        cacheSave = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled, let self else { return }
+            let models = self.models
+            await Task.detached(priority: .utility) { cache.save(models, accountID: account) }.value
+        }
     }
     public func savedKey(provider: AIProviderID) -> String { credentials[provider.rawValue]?.key ?? "" }
     public func savedAccountID(provider: AIProviderID) -> String { credentials[provider.rawValue]?.accountID ?? "" }
@@ -74,7 +115,10 @@ public struct FileModelCatalogCache: ModelCatalogCache {
         epoch = UUID()
         accountID = id
         credentials = [:]; models = []; connected = []; loading = []; errors = [:]; operations = [:]
+        let started = ContinuousClock.now
+        let saved = keyStore.savedProviderIDs(accountID: id)
         for provider in AIProviderID.allCases {
+            if let saved, !saved.contains(provider.rawValue) { continue }
             do {
                 if let key = try keyStore.key(providerID: provider.rawValue, accountID: id), !key.isEmpty {
                     credentials[provider.rawValue] = ProviderCredential(
@@ -85,10 +129,14 @@ public struct FileModelCatalogCache: ModelCatalogCache {
             } catch { errors[provider.rawValue] = "The saved key could not be read from Keychain. Unlock your iPhone and try again." }
         }
         // Last time's models, so Auto works before the providers answer. A refresh replaces them.
+        let keysRead = ContinuousClock.now
         if let cached = cache?.load(accountID: id) {
             models = cached.filter { credentials[$0.providerId] != nil }
             connected = Set(models.map(\.providerId))
         }
+        reindex()
+        Diagnostics.log(.catalog, "account_loaded", ["keys": credentials.count, "cachedModels": models.count,
+                                                    "keychainMs": keysRead - started, "cacheMs": ContinuousClock.now - keysRead])
     }
 
     public func switchAccount(to id: String) async {
@@ -147,30 +195,40 @@ public struct FileModelCatalogCache: ModelCatalogCache {
         loading.insert(id)
         errors[id] = nil
         defer { if epoch == ticket, operations[id] == operation { loading.remove(id) } }
+        let started = ContinuousClock.now
         do {
             let available = try await catalog.models(provider: provider, credential: credential)
             guard epoch == ticket, operations[id] == operation else { return }
-            do {
-                try keyStore.setKey(credential.key, providerID: id, accountID: accountID)
-                if provider == .cloudflare { try keyStore.setKey(credential.accountID, providerID: ProviderCredential.accountSlot(provider), accountID: accountID) }
-                if provider == .alibaba { try keyStore.setKey(credential.endpoint, providerID: ProviderCredential.endpointSlot(provider), accountID: accountID) }
-            } catch {
-                errors[id] = "This key could not be saved in Keychain. Unlock your iPhone and try again."
-                return
+            // Refreshing an unchanged key needn't write Keychain again.
+            if credentials[id] != credential {
+                do {
+                    try keyStore.setKey(credential.key, providerID: id, accountID: accountID)
+                    if provider == .cloudflare { try keyStore.setKey(credential.accountID, providerID: ProviderCredential.accountSlot(provider), accountID: accountID) }
+                    if provider == .alibaba { try keyStore.setKey(credential.endpoint, providerID: ProviderCredential.endpointSlot(provider), accountID: accountID) }
+                } catch {
+                    Diagnostics.log(.catalog, "keychain_failed", ["provider": id], level: .error)
+                    errors[id] = "This key could not be saved in Keychain. Unlock your iPhone and try again."
+                    return
+                }
+                onKeyChanged?(id)
             }
-            if credentials[id] != credential { onKeyChanged?(id) }
             credentials[id] = credential
             connected.insert(id)
-            models.removeAll { $0.providerId == id }
-            models.append(contentsOf: available)
-            cache?.save(models, accountID: accountID)
+            var next = models.filter { $0.providerId != id }
+            next.append(contentsOf: available)
+            models = next
+            reindex()
+            saveCacheSoon()
+            Diagnostics.log(.catalog, "provider_ready", ["provider": id, "models": available.count, "ms": ContinuousClock.now - started])
         } catch {
             guard epoch == ticket, operations[id] == operation else { return }
+            Diagnostics.log(.catalog, "provider_failed", ["provider": id, "error": Diagnostics.kind(error), "ms": ContinuousClock.now - started], level: .warning)
             errors[id] = (error as? ProviderRequestError)?.errorDescription ?? "Could not connect to \(provider.name). Check your connection and API key."
             // A refused key can't answer either: drop last time's models. A network failure keeps them.
             if case .keyRefused = ReplyFailure.classify(error), credentials[id] == credential {
                 connected.remove(id)
                 models.removeAll { $0.providerId == id }
+                reindex()
             }
         }
     }
@@ -186,8 +244,10 @@ public struct FileModelCatalogCache: ModelCatalogCache {
             connected.remove(id)
             loading.remove(id)
             models.removeAll { $0.providerId == id }
+            reindex()
             errors[id] = nil
-            cache?.save(models, accountID: accountID)
+            saveCacheSoon()
+            Diagnostics.log(.catalog, "provider_removed", ["provider": id])
         } catch { errors[id] = "Keychain could not remove this key. Unlock your iPhone and try again." }
     }
 }

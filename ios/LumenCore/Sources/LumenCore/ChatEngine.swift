@@ -47,6 +47,12 @@ public struct HistoryLoadTicket: Sendable {
     @ObservationIgnored private let attachmentStore: any AttachmentStore
     @ObservationIgnored private var volatileAttachments: [String: ChatAttachment] = [:]
     @ObservationIgnored private let store: any ConversationStore
+    /// Saves run here, one at a time and in order, so a slow save never holds up the screen and an older one never
+    /// lands after a newer one.
+    @ObservationIgnored private let saveQueue = DispatchQueue(label: "lumen.chat-save", qos: .userInitiated)
+    @ObservationIgnored private var streamingSaveInFlight = false
+    @ObservationIgnored private var savesDeferred = 0
+    @ObservationIgnored private var saveWaiting = false
     @ObservationIgnored private var streamingTask: Task<Void, Never>?
     @ObservationIgnored private var generation: UUID?
     @ObservationIgnored private var cacheReadable = true
@@ -550,6 +556,13 @@ public struct HistoryLoadTicket: Sendable {
         var checkpoint = Date.distantPast
         var replyBytes = 0
         var outcome: RaceOutcome?
+        var chunks = 0
+        var lastChunk: ContinuousClock.Instant?
+        var slowestGap = Duration.zero
+        var firstWordAt: Duration?
+        let reply = Diagnostics.hash(replyID)
+        Diagnostics.log(.reply, "start", ["reply": reply, "auto": auto, "pace": "\(pace)", "first": attempts[0].model.key,
+                                         "backups": attempts.dropFirst().map(\.model.key), "messages": messages.count])
 
         func seconds(_ duration: Duration) -> Double {
             Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
@@ -567,10 +580,12 @@ public struct HistoryLoadTicket: Sendable {
             let expected = snapshot.expectedFirstToken(model) + (model.reasonsBeforeAnswering ? 4 : 0)
             return min(cap, max(timings.shortestHedge, .milliseconds(Int((expected * 2.5 + 0.5) * 1000))))
         }
-        func launch(_ attempt: ReplyAttempt) {
+        func launch(_ attempt: ReplyAttempt, why: String) {
             serial += 1
             launched += 1
             let id = serial
+            Diagnostics.log(.reply, "attempt", ["reply": reply, "n": launched, "model": attempt.model.key, "why": why,
+                                               "afterMs": clock.now - start, "limitMs": firstWordLimit(attempt.model)])
             let task = Task {
                 do {
                     let stream = try await client.streamChunks(messages: messages, model: attempt.model, apiKey: attempt.apiKey)
@@ -591,7 +606,7 @@ public struct HistoryLoadTicket: Sendable {
         func launchNext() -> Bool {
             while let next = queue.popFirst() {
                 guard launched < timings.maxAttempts else { return false }
-                if usable(next) && !running.values.contains(where: { $0.attempt.model == next.model }) { launch(next); return true }
+                if usable(next) && !running.values.contains(where: { $0.attempt.model == next.model }) { launch(next, why: launched == 0 ? "first" : "next"); return true }
             }
             return false
         }
@@ -607,7 +622,7 @@ public struct HistoryLoadTicket: Sendable {
             guard let index = pick else { return }
             let attempt = queue.remove(at: index)
             hedged = true
-            launch(attempt)
+            launch(attempt, why: "hedge")
         }
         func failureMessage() -> String {
             guard let first = failures.first else { return ProviderRequestError.emptyResponse.localizedDescription }
@@ -619,6 +634,8 @@ public struct HistoryLoadTicket: Sendable {
             let kind = ReplyFailure.classify(error)
             if kind == .cancelled && Task.isCancelled { return }
             health?.noteFailure(run.attempt.model, kind)
+            Diagnostics.log(.reply, "attempt_failed", ["reply": reply, "model": run.attempt.model.key, "kind": "\(kind)",
+                                                      "error": Diagnostics.kind(error), "afterMs": clock.now - run.started], level: .warning)
             failures.append((run.attempt.model, error))
             if kind.affectsWholeProvider { deadProviders.insert(run.attempt.model.providerId) }
             for (other, sibling) in running where kind.affectsWholeProvider && sibling.attempt.model.providerId == run.attempt.model.providerId {
@@ -657,6 +674,9 @@ public struct HistoryLoadTicket: Sendable {
                     guard let run = running[id] else { break }
                     winner = id
                     let waited = seconds(clock.now - run.started)
+                    firstWordAt = clock.now - start
+                    Diagnostics.log(.reply, "first_word", ["reply": reply, "model": run.attempt.model.key, "ms": clock.now - run.started,
+                                                          "sinceStartMs": clock.now - start, "hedged": hedged, "racing": running.count])
                     // Only ordinary messages teach Auto a model's speed: long or heavy ones are slower for every model.
                     if pace != .heavy { health?.noteFirstToken(run.attempt.model, seconds: waited) }
                     for (other, loser) in running where other != id { loser.task.cancel() }
@@ -674,8 +694,11 @@ public struct HistoryLoadTicket: Sendable {
                     let thinking = currentConversation.messages[i].thinking ?? ""
                     if thinking.count < 100_000 { currentConversation.messages[i].thinking = thinking + text }
                 }
-                if Date().timeIntervalSince(checkpoint) >= 0.5 {
-                    _ = saveCurrent()
+                chunks += 1
+                if let last = lastChunk { slowestGap = max(slowestGap, clock.now - last) }
+                lastChunk = clock.now
+                if Date().timeIntervalSince(checkpoint) >= 2 {
+                    saveWhileStreaming()
                     checkpoint = Date()
                 }
             case .done(let id):
@@ -715,6 +738,19 @@ public struct HistoryLoadTicket: Sendable {
             }
             if outcome != nil { break }
         }
+        var summary: [String: Any] = ["reply": reply, "attempts": launched, "failures": failures.count, "ms": clock.now - start,
+                                      "chunks": chunks, "slowestGapMs": slowestGap, "hedged": hedged]
+        if let firstWordAt { summary["firstWordMs"] = firstWordAt }
+        if let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) {
+            summary["chars"] = currentConversation.messages[i].content.count
+            summary["thinkingChars"] = currentConversation.messages[i].thinking?.count ?? 0
+            summary["model"] = currentConversation.messages[i].modelID ?? ""
+        }
+        switch outcome {
+        case .success: Diagnostics.log(.reply, "done", summary)
+        case .failure(let message): summary["message"] = message; Diagnostics.log(.reply, "failed", summary, level: .error)
+        case nil: Diagnostics.log(.reply, "abandoned", summary)
+        }
         return outcome
     }
 
@@ -728,6 +764,7 @@ public struct HistoryLoadTicket: Sendable {
     }
 
     public func stopStreaming() {
+        if isStreaming { Diagnostics.log(.reply, "stopped_by_user") }
         generation = nil
         streamingTask?.cancel()
         streamingTask = nil
@@ -867,16 +904,59 @@ public struct HistoryLoadTicket: Sendable {
         return write()
     }
 
+    private func snapshot() -> ChatSnapshot {
+        ChatSnapshot(conversations: savedConversations, selectedModel: selectedModel,
+                     pendingMessages: pendingMessages, pendingDeletions: pendingDeletions,
+                     pendingMetadata: pendingMetadata, selectedConversationID: isTemporary ? regularSelectedID : currentConversation.id)
+    }
+
+    /// While a reply is written: saved every couple of seconds away from the main thread, skipping a save while the
+    /// previous one is still running. The reply's final save (write) waits for it and writes the newest state.
+    private func saveWhileStreaming() {
+        guard !isTemporary, cacheReadable, let saver = store.backgroundSaver(accountID: accountID) else { _ = saveCurrent(); return }
+        guard !streamingSaveInFlight else { return }
+        if !currentConversation.messages.isEmpty { upsert(currentConversation) }
+        let snapshot = snapshot()
+        let chats = savedConversations.count
+        streamingSaveInFlight = true
+        saveQueue.async { [weak self] in
+            let started = ContinuousClock.now
+            var failure: String?
+            do { try saver(snapshot) } catch { failure = Diagnostics.kind(error) }
+            let took = ContinuousClock.now - started
+            if took > .milliseconds(80) { Diagnostics.log(.store, "save_slow", ["ms": took, "chats": chats, "background": true], level: .warning) }
+            if let failure { Diagnostics.log(.store, "save_failed", ["error": failure, "background": true], level: .error) }
+            Task { @MainActor [weak self] in self?.streamingSaveInFlight = false }
+        }
+    }
+
+    /// Applies many changes with one save at the end. The cloud's first sync delivers every chat at once, and
+    /// saving the whole history after each one froze the screen.
+    public func batchingSaves(_ body: () -> Void) {
+        savesDeferred += 1
+        body()
+        savesDeferred -= 1
+        if savesDeferred == 0 && saveWaiting {
+            saveWaiting = false
+            _ = write()
+        }
+    }
+
     @discardableResult private func write() -> Bool {
         guard cacheReadable else { errorMessage = "The saved chat cache could not be read. Free storage and reopen Lumen before sending."; return false }
+        if savesDeferred > 0 { saveWaiting = true; return true }
         do {
-            try store.save(ChatSnapshot(conversations: savedConversations, selectedModel: selectedModel,
-                                        pendingMessages: pendingMessages, pendingDeletions: pendingDeletions,
-                                        pendingMetadata: pendingMetadata, selectedConversationID: isTemporary ? regularSelectedID : currentConversation.id), accountID: accountID)
+            let snapshot = snapshot()
+            let started = ContinuousClock.now
+            if let saver = store.backgroundSaver(accountID: accountID) { try saveQueue.sync { try saver(snapshot) } }
+            else { try store.save(snapshot, accountID: accountID) }
+            let took = ContinuousClock.now - started
+            if took > .milliseconds(16) { Diagnostics.log(.store, "save_slow", ["ms": took, "chats": savedConversations.count], level: .warning) }
             lastWriteSucceeded = true
             onChange?()
             return true
         } catch {
+            Diagnostics.log(.store, "save_failed", ["error": Diagnostics.kind(error)], level: .error)
             lastWriteSucceeded = false
             errorMessage = "This iPhone could not save the chat. Check available storage and try again. Your draft has been kept."
             return false
@@ -898,7 +978,10 @@ public struct HistoryLoadTicket: Sendable {
         errorMessage = nil
         cacheReadable = true; lastWriteSucceeded = true
         do {
+            let started = ContinuousClock.now
             let snapshot = try store.load(accountID: accountID)
+            let messages = snapshot.conversations.reduce(0) { $0 + $1.messages.count }
+            Diagnostics.log(.store, "loaded", ["ms": ContinuousClock.now - started, "chats": snapshot.conversations.count, "messages": messages])
             savedConversations = snapshot.conversations
             selectedModel = snapshot.selectedModel
             pendingMessages = snapshot.pendingMessages

@@ -19,6 +19,17 @@ import LumenCore
         guard status == errSecSuccess, let data = value as? Data, let key = String(data: data, encoding: .utf8) else { throw KeychainError(status: status) }
         return key
     }
+    /// One Keychain look-up (names only, no secrets) instead of one per provider: 32 separate reads held up launch.
+    func savedProviderIDs(accountID: String) -> Set<String>? {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
+        var value: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &value)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let items = value as? [[String: Any]] else { return nil }
+        let prefix = accountID + ":"
+        return Set(items.compactMap { ($0[kSecAttrAccount as String] as? String).flatMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil } })
+    }
     func setKey(_ key: String?, providerID: String, accountID: String) throws {
         let query = query(providerID: providerID, accountID: accountID)
         guard let key else {

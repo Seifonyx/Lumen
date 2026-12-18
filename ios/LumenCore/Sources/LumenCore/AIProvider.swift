@@ -178,7 +178,7 @@ public struct OpenAICompatibleStreamingClient: AIStreamingClient {
         let finalRequest = request
         let pool = self.pool
         return AsyncThrowingStream { continuation in
-            let handler = ProviderStreamHandler(provider: provider, continuation: continuation)
+            let handler = ProviderStreamHandler(provider: provider, model: model.id, continuation: continuation)
             let task = pool.start(finalRequest, handler: handler)
             continuation.onTermination = { @Sendable _ in task.cancel() }
         }
@@ -253,19 +253,48 @@ final class StreamingPool: NSObject, URLSessionDataDelegate, @unchecked Sendable
         let handler = lock.withLock { handlers.removeValue(forKey: task.taskIdentifier) }
         handler?.complete(error)
     }
+
+    /// How each request spent its time: a new connection or a reused one, and how long name lookup, connecting,
+    /// encryption and the first byte took. This is what shows whether a slow start was the network or the model.
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let last = metrics.transactionMetrics.last else { return }
+        func ms(_ from: Date?, _ to: Date?) -> Int? {
+            guard let from, let to else { return nil }
+            return Int((to.timeIntervalSince(from) * 1000).rounded())
+        }
+        var fields: [String: Any] = [
+            "host": task.originalRequest?.url?.host ?? "",
+            "warm": task.originalRequest?.httpMethod == "HEAD",
+            "reused": last.isReusedConnection,
+            "protocol": last.networkProtocolName ?? "",
+            "totalMs": Int((metrics.taskInterval.duration * 1000).rounded()),
+            "status": (last.response as? HTTPURLResponse)?.statusCode ?? 0,
+            "received": Int(task.countOfBytesReceived),
+        ]
+        if let value = ms(last.domainLookupStartDate, last.domainLookupEndDate) { fields["dnsMs"] = value }
+        if let value = ms(last.connectStartDate, last.connectEndDate) { fields["connectMs"] = value }
+        if let value = ms(last.secureConnectionStartDate, last.secureConnectionEndDate) { fields["tlsMs"] = value }
+        if let value = ms(last.requestStartDate, last.responseStartDate) { fields["firstByteMs"] = value }
+        if let error = task.error { fields["error"] = Diagnostics.kind(error) }
+        Diagnostics.log(.net, "request", fields)
+    }
 }
 
 /// Reads one provider's event stream into reply chunks. Called only on the pool's serial delegate queue.
 final class ProviderStreamHandler: @unchecked Sendable {
     private let provider: AIProviderID
+    private let model: String
+    private let started = Date()
+    private var events = 0
     private let continuation: AsyncThrowingStream<ReplyChunk, Error>.Continuation
     private var decoder = SSEDecoder()
     private var delivered = false
     private var finished = false
     private var thinkTags = ThinkTagSplitter()
 
-    init(provider: AIProviderID, continuation: AsyncThrowingStream<ReplyChunk, Error>.Continuation) {
+    init(provider: AIProviderID, model: String, continuation: AsyncThrowingStream<ReplyChunk, Error>.Continuation) {
         self.provider = provider
+        self.model = model
         self.continuation = continuation
     }
 
@@ -294,6 +323,7 @@ final class ProviderStreamHandler: @unchecked Sendable {
     private func consume(_ events: [SSEEvent]) throws {
         for event in events where !finished {
             if event.data.isEmpty { continue }
+            self.events += 1
             if event.data == "[DONE]" || event.name == "message_stop" {
                 emit(thinkTags.flush())
                 finish(delivered ? nil : ProviderRequestError.emptyResponse)
@@ -344,6 +374,10 @@ final class ProviderStreamHandler: @unchecked Sendable {
     private func finish(_ error: (any Error)?) {
         guard !finished else { return }
         finished = true
+        var fields: [String: Any] = ["provider": provider.rawValue, "model": model, "events": events, "delivered": delivered,
+                                     "ms": Int((Date().timeIntervalSince(started) * 1000).rounded())]
+        if let error { fields["error"] = Diagnostics.kind(error) }
+        Diagnostics.log(.net, "stream_end", fields, level: error == nil || error is CancellationError || (error as? URLError)?.code == .cancelled ? .info : .warning)
         if let error { continuation.finish(throwing: error) } else { continuation.finish() }
     }
 }

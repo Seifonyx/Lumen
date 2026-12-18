@@ -35,7 +35,8 @@ struct ChatView: View {
     @State private var sends = 0
     @State private var memoryNoticeVisible = false
     @AppStorage("lumen.autoModel") private var autoModel = false
-    private var connectedModels: [AIModel] { connections.models.filter { connections.key(for: $0) != nil } }
+    // Kept up to date by ProviderConnections: working this out on every redraw stuttered with hundreds of models.
+    private var connectedModels: [AIModel] { connections.usableModels }
     private var hasModel: Bool { autoModel ? !connectedModels.isEmpty : connections.key(for: engine.selectedModel) != nil }
     @State private var stops = 0
     @State private var editingMessage: ChatMessage?
@@ -252,7 +253,7 @@ struct ChatView: View {
 
     private func row(_ message: ChatMessage) -> some View {
         MessageRow(message: message, canRevise: canRevise,
-                   modelName: message.modelID.map { id in connections.models.first { $0.id == id }?.name ?? id }, edit: {
+                   modelName: message.modelID.map { id in connections.model(id: id)?.name ?? id }, edit: {
             editingAccount = engine.accountID
             editingConversation = engine.currentConversation.id
             editingMessage = message
@@ -542,14 +543,20 @@ struct ChatView: View {
             let size = engine.currentConversation.messages.reduce(0) { $0 + $1.content.count }
             let previous = engine.currentConversation.messages.last { $0.role == .assistant }?.modelID
             let recent = engine.currentConversation.messages.last { $0.role == .user }?.content
+            let planning = ContinuousClock.now
             guard let plan = AutoRouter.plan(text: composer.draft, hasImage: hasImage, conversationCharacters: size,
                                              models: connectedModels, previousModelID: previous, recentText: recent,
                                              health: engine.health?.snapshot() ?? .empty),
                   let key = connections.key(for: plan.model) else {
+                Diagnostics.log(.reply, "auto_no_model", ["image": hasImage, "candidates": connectedModels.count], level: .warning)
                 engine.errorMessage = hasImage ? "None of your connected models can read photos. Connect one that can, or choose a model."
                                                : "Connect a provider in Settings › Router first."
                 return
             }
+            // Why Auto chose this model (never the message itself: only its length and kind).
+            Diagnostics.log(.reply, "auto_plan", ["model": plan.model.key, "reason": plan.reason, "pace": "\(plan.pace)",
+                                                  "backups": plan.fallbacks.map(\.key), "candidates": connectedModels.count,
+                                                  "chars": composer.draft.count, "image": hasImage, "planMs": ContinuousClock.now - planning])
             engine.selectModel(plan.model)
             let fallbacks = plan.fallbacks.compactMap { model in connections.key(for: model).map { ReplyAttempt(model: model, apiKey: $0) } }
             guard engine.submit(prompt: composer.draft, attachmentIDs: composer.attachmentIDs, apiKey: key,

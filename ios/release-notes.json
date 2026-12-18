@@ -1,8 +1,9 @@
 {
   "title": "Sidebar · 0.9.0",
-  "description": "Chats, Projects and Library tabs in the sidebar, and a quicker model picker.",
+  "description": "A tab bar for Chat, Projects and Library, and a quicker model picker.",
   "notes": [
-    "The sidebar has three tabs at the bottom, Chats, Projects and Library, with New chat or New project beside them.",
+    "Chat, Projects and Library are tabs at the foot of the screen, each a page of its own: swipe along the bar to move between them, or touch and hold a tab for your recent chats or projects.",
+    "The sidebar holds your chats, sections, search and Settings, with New chat at the foot.",
     "Sections are groups in your chat list, like Recents: touch and hold a chat, or drag it, to move it into one.",
     "Tap the model name for a quick switch between Auto and your recent models; the full list filters from one menu.",
     "Every provider shows its own icon, and favourite models show a star by their name.",

@@ -212,3 +212,100 @@ struct ProjectEditorSheet: View {
         }
     }
 }
+
+/// The Projects tab: every project, newest first, each with how many chats it holds, and New project at the foot.
+struct ProjectsPage: View {
+    @Bindable var engine: ChatEngine
+    let projects: [LumenProject]
+    let signedIn: Bool
+    var open: (String) -> Void
+    var newProject: () -> Void
+
+    var body: some View {
+        let sorted = projects.sorted { $0.updatedAt > $1.updatedAt }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                if !signedIn {
+                    note("Sign in to keep chats and instructions together in projects, on every device.")
+                } else if sorted.isEmpty {
+                    note("A project keeps related chats together, with instructions sent in each of them.")
+                } else {
+                    Text("All")
+                        .font(LumenType.section)
+                        .foregroundStyle(LumenPalette.muted)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    ForEach(sorted) { project in row(project) }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 16)
+        }
+        .background(LumenPalette.canvas)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if signedIn {
+                // The page's one main action, so the one button here in Lumen's colour.
+                Button(action: newProject) {
+                    Label("New project", systemImage: "plus")
+                        .font(LumenType.control)
+                        .foregroundStyle(LumenPalette.accentOnFill)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(LumenPressStyle())
+                .glassEffect(.regular.tint(LumenPalette.accent), in: .capsule)
+                .padding(.horizontal, LumenSpacing.screen)
+                .padding(.bottom, 10)
+                .accessibilityIdentifier("projectsNewProject")
+            }
+        }
+        .navigationTitle("Projects")
+        .navigationBarTitleDisplayMode(.large)
+    }
+
+    private func row(_ project: LumenProject) -> some View {
+        let chats = engine.historyConversations.filter { $0.projectId == project.id && $0.archived != true }.count
+        let seconds = project.updatedAt > 100_000_000_000 ? project.updatedAt / 1000 : project.updatedAt
+        return Button { open(project.id) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "folder")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(LumenPalette.ink)
+                    .frame(width: 36, height: 36)
+                    .background(LumenPalette.elevated, in: .rect(cornerRadius: 10, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(project.name)
+                        .font(LumenType.row)
+                        .foregroundStyle(LumenPalette.ink)
+                        .lineLimit(1)
+                    Text(chats == 0 ? "No chats yet" : chats == 1 ? "1 chat" : "\(chats) chats")
+                        .font(.footnote)
+                        .foregroundStyle(LumenPalette.muted)
+                }
+                Spacer(minLength: 6)
+                if seconds > 0 {
+                    Text(Date(timeIntervalSince1970: seconds), format: .dateTime.day().month(.abbreviated))
+                        .font(.footnote)
+                        .foregroundStyle(LumenPalette.muted)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+        }
+        .buttonStyle(LumenRowButtonStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("project-" + project.id)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(LumenPalette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+    }
+}

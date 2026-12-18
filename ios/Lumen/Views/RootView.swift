@@ -13,8 +13,9 @@ struct RootView: View {
     @State private var sidebarOpen = false
     @State private var sidebarMounted = false
     @State private var sidebarProgress: CGFloat = 0
-    /// Chats, Projects or Library: where the sidebar was left, while Lumen is open.
-    @State private var sidebarTab: SidebarTab = .chats
+    /// The page open at the foot's tab bar: the chat, Projects or Library. Each keeps its own navigation.
+    @State private var tab: LumenTab = .chat
+    @State private var projectPath: [String] = []
     @State private var dragStart: CGFloat?
     @State private var dragDecided = false
     @GestureState private var dragging = false
@@ -32,7 +33,6 @@ struct RootView: View {
     @Environment(ReplyNotifier.self) private var notifier
     /// Siri, a Shortcut or a link's message, handed to the new chat's composer.
     @State private var handoff: ComposerRequest?
-    @State private var openProjectID: String?
     @State private var projectEditor: ProjectEditorTarget?
     @AppStorage("lumen.autoModel") private var autoModel = false
     @State private var pendingDestination: Destination?
@@ -49,7 +49,6 @@ struct RootView: View {
                         engine: engine,
                         composer: composer,
                         auth: auth,
-                        tab: $sidebarTab,
                         newChat: requestNewChat,
                         search: {
                             setSidebar(false)
@@ -62,14 +61,7 @@ struct RootView: View {
                             settingsOpen = true
                         },
                         close: { setSidebar(false) },
-                        projects: sync.projects,
-                        signedIn: auth.currentUser != nil,
-                        openProject: { id in
-                            setSidebar(false)
-                            path.removeAll()
-                            openProjectID = id
-                        },
-                        newProject: { projectEditor = .new() }
+                        projects: sync.projects
                     )
                     .frame(width: width)
                     .frame(maxHeight: .infinity)
@@ -80,6 +72,7 @@ struct RootView: View {
                     .accessibilityHidden(!sidebarOpen)
                     .accessibilityIdentifier("sidebarPanel")
                 }
+                ZStack {
                 NavigationStack(path: $path) {
                     ChatView(
                         composer: composer,
@@ -95,12 +88,8 @@ struct RootView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         // Lumen draws its own glass at the system's 44-point size, so the pair on the right shares one capsule.
-                        ToolbarItem(placement: .topBarLeading) {
-                            LumenBarButton(title: "Open sidebar", symbol: "text.alignleft") { setSidebar(true) }
-                                .background { Circle().fill(.clear).frame(width: 44, height: 44).glassEffect(.regular, in: .circle) }
-                                .accessibilityIdentifier("openSidebar")
-                        }
-                        .sharedBackgroundVisibility(.hidden)
+                        ToolbarItem(placement: .topBarLeading) { sidebarButton }
+                            .sharedBackgroundVisibility(.hidden)
                         ToolbarItem(placement: .topBarTrailing) {
                             HStack(spacing: 0) {
                                 LumenBarButton(title: engine.isTemporary ? "Leave temporary chat" : "Temporary chat",
@@ -159,12 +148,6 @@ struct RootView: View {
                             }
                         }
                     }
-                    .navigationDestination(item: $openProjectID) { id in
-                        ProjectView(projectID: id, engine: engine, sync: sync,
-                                    newChat: { request(.newInProject($0)) },
-                                    openChat: requestOpenConversation,
-                                    edit: { projectEditor = .edit($0) })
-                    }
                     .navigationDestination(for: WorkspaceRoute.self) { route in
                         switch route {
                         case .router: ProvidersView(connections: connections, sync: sync)
@@ -176,6 +159,53 @@ struct RootView: View {
                         }
                     }
                 }
+                // The chat stays alive behind the other tabs, so a reply keeps streaming and its place is kept.
+                .opacity(tab == .chat ? 1 : 0)
+                .allowsHitTesting(tab == .chat)
+                .accessibilityHidden(tab != .chat)
+
+                if tab == .projects {
+                    NavigationStack(path: $projectPath) {
+                        ProjectsPage(engine: engine, projects: sync.projects, signedIn: auth.currentUser != nil,
+                                     open: { projectPath.append($0) }, newProject: { projectEditor = .new() })
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) { sidebarButton }
+                                    .sharedBackgroundVisibility(.hidden)
+                            }
+                            .navigationDestination(for: String.self) { id in
+                                ProjectView(projectID: id, engine: engine, sync: sync,
+                                            newChat: { request(.newInProject($0)) },
+                                            openChat: requestOpenConversation,
+                                            edit: { projectEditor = .edit($0) })
+                            }
+                    }
+                    .transition(.opacity)
+                }
+                if tab == .library {
+                    NavigationStack {
+                        LibraryView(engine: engine) { id in
+                            if let chat = engine.savedConversations.first(where: { $0.id == id }) { requestOpenConversation(chat) }
+                        }
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) { sidebarButton }
+                                .sharedBackgroundVisibility(.hidden)
+                        }
+                    }
+                    .transition(.opacity)
+                }
+                }
+                // The tab bar sits under each page's own bottom (the composer, New project), and steps aside for
+                // the keyboard and for pages opened from a tab.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if showsTabBar {
+                        LumenTabBar(selection: $tab, shortcuts: shortcuts)
+                            .padding(.top, 6)
+                            .padding(.bottom, 2)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: showsTabBar)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: tab)
                 .allowsHitTesting(!sidebarOpen)
                 .accessibilityHidden(sidebarOpen)
                 .background(LumenPalette.canvas)
@@ -221,7 +251,7 @@ struct RootView: View {
                 }
                 .offset(x: width * sidebarProgress)
             }
-            .simultaneousGesture(sidebarDrag(width: width), isEnabled: path.isEmpty || sidebarOpen)
+            .simultaneousGesture(sidebarDrag(width: width, height: geometry.size.height), isEnabled: atTabRoot || sidebarOpen)
             .onChange(of: dragging) { _, active in
                 // A drag the system took over (a scroll, a sheet) never ends normally: settle where it is.
                 guard !active else { return }
@@ -256,8 +286,8 @@ struct RootView: View {
         .sheet(item: $projectEditor) { target in
             ProjectEditorSheet(target: target, sync: sync) { id in
                 setSidebar(false)
-                path.removeAll()
-                openProjectID = id
+                tab = .projects
+                projectPath = [id]
             }
         }
         .sensoryFeedback(.selection, trigger: engine.selectedModel?.id)
@@ -274,7 +304,7 @@ struct RootView: View {
         }
         .onChange(of: composer.attachmentIDs) { _, _ in cleanupAttachments() }
         .onChange(of: engine.currentConversation.id) { _, _ in restoreComposer() }
-        .onChange(of: engine.accountID) { _, _ in pendingDestination = nil; discardConfirmation = false; openProjectID = nil; projectEditor = nil; handoff = nil; restoreComposer(); takeRequest() }
+        .onChange(of: engine.accountID) { _, _ in pendingDestination = nil; discardConfirmation = false; projectPath = []; projectEditor = nil; handoff = nil; restoreComposer(); takeRequest() }
         .onChange(of: engine.currentConversation.id) { _, _ in readAloud.stop() }
         .alert("Leave temporary chat?", isPresented: $discardConfirmation) {
             Button("Leave and clear", role: .destructive) {
@@ -283,6 +313,46 @@ struct RootView: View {
             }
             Button("Cancel", role: .cancel) { pendingDestination = nil }
         } message: { Text("This temporary conversation and its drafts will be cleared from this iPhone.") }
+    }
+
+    /// On a tab's first page (not one opened from it), where the sidebar and the tab bar are offered.
+    private var atTabRoot: Bool {
+        switch tab {
+        case .chat: path.isEmpty
+        case .projects: projectPath.isEmpty
+        case .library: true
+        }
+    }
+
+    private var showsTabBar: Bool { atTabRoot && !composerFocused }
+
+    /// The sidebar button at the top left of every tab's first page.
+    private var sidebarButton: some View {
+        LumenBarButton(title: "Open sidebar", symbol: "text.alignleft") { setSidebar(true) }
+            .background { Circle().fill(.clear).frame(width: 44, height: 44).glassEffect(.regular, in: .circle) }
+            .accessibilityIdentifier("openSidebar")
+    }
+
+    /// What a touch and hold on a tab offers: your latest chats or projects, and a new one.
+    private func shortcuts(_ tab: LumenTab) -> [LumenTabShortcut] {
+        switch tab {
+        case .chat:
+            let recent = engine.historyConversations.filter { $0.archived != true }.prefix(3).map { chat in
+                LumenTabShortcut(id: chat.id, title: chat.title, symbol: "bubble.left") { requestOpenConversation(chat) }
+            }
+            return Array(recent) + [LumenTabShortcut(id: "new-chat", title: "New chat", symbol: "square.and.pencil", action: requestNewChat)]
+        case .projects:
+            guard auth.currentUser != nil else { return [] }
+            let recent = sync.projects.sorted { $0.updatedAt > $1.updatedAt }.prefix(3).map { project in
+                LumenTabShortcut(id: project.id, title: project.name, symbol: "folder") {
+                    self.tab = .projects
+                    projectPath = [project.id]
+                }
+            }
+            return Array(recent) + [LumenTabShortcut(id: "new-project", title: "New project", symbol: "plus") { projectEditor = .new() }]
+        case .library:
+            return []
+        }
     }
 
     /// The provider's familiar name for the chosen model; the full model name is in the list and read by VoiceOver.
@@ -318,7 +388,7 @@ struct RootView: View {
 
     /// A horizontal drag anywhere: right opens the sidebar, left closes it, following the finger; vertical
     /// drags are left to the scroll views. Where it lets go (and how fast) decides open or closed.
-    private func sidebarDrag(width: CGFloat) -> some Gesture {
+    private func sidebarDrag(width: CGFloat, height: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10)
             .updating($dragging) { _, active, _ in active = true }
             .onChanged { gesture in
@@ -327,7 +397,9 @@ struct RootView: View {
                     guard max(abs(dx), abs(dy)) >= 10 else { return }
                     dragDecided = true
                     let horizontal = abs(dx) > abs(dy) * 1.4
-                    guard horizontal, (sidebarOpen && dx < 0) || (!sidebarOpen && dx > 0 && path.isEmpty) else { return }
+                    // A swipe along the tab bar moves between tabs; it doesn't open the sidebar.
+                    let onTabBar = !sidebarOpen && showsTabBar && gesture.startLocation.y > height - 80
+                    guard horizontal, !onTabBar, (sidebarOpen && dx < 0) || (!sidebarOpen && dx > 0 && atTabRoot) else { return }
                     dragStart = sidebarProgress
                     composerFocused = false
                     var instant = Transaction(); instant.disablesAnimations = true
@@ -406,8 +478,10 @@ struct RootView: View {
             if changed { handoff = next }
         }
         restoreComposer()
+        // Every chat opens on the Chat tab, wherever it was chosen (a project, the Library, a tab's menu).
+        if tab != .chat { tab = .chat }
         guard changed else { return }
-        setSidebar(false); path.removeAll(); openProjectID = nil
+        setSidebar(false); path.removeAll()
         let chat = engine.currentConversation
         // A new chat keeps the model you're using, even while the model list is being refreshed.
         if chat.messages.isEmpty, let current = engine.selectedModel, chat.selectedModelId == current.id,

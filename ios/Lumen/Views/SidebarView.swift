@@ -1,42 +1,18 @@
 import SwiftUI
 import LumenCore
 
-/// What the sidebar shows: your chats, your projects, or the files and photos from your chats.
-enum SidebarTab: String, CaseIterable, Identifiable {
-    case chats, projects, library
-    var id: Self { self }
-    var title: String {
-        switch self {
-        case .chats: "Chats"
-        case .projects: "Projects"
-        case .library: "Library"
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .chats: "bubble.left.and.bubble.right"
-        case .projects: "folder"
-        case .library: "books.vertical"
-        }
-    }
-    var selectedSymbol: String { symbol + ".fill" }
-}
-
 struct SidebarView: View {
     @Bindable var engine: ChatEngine
     @Bindable var composer: DraftState
     @Bindable var auth: AuthEngine
-    @Binding var tab: SidebarTab
     var newChat: () -> Void
     var search: () -> Void
     var openDraft: (String) -> Void
     var selectConversation: (Conversation) -> Void
     var settings: () -> Void
     var close: () -> Void
+    /// For Move to project in a chat's menu; projects themselves are a tab of their own.
     var projects: [LumenProject] = []
-    var signedIn = false
-    var openProject: (String) -> Void = { _ in }
-    var newProject: () -> Void = {}
     private var projectIDs: Set<String> { Set(projects.map(\.id)) }
     /// Chats in a project are listed inside it, as on the web; a chat whose project is gone shows here.
     private var looseConversations: [Conversation] {
@@ -48,7 +24,6 @@ struct SidebarView: View {
     @State private var sectionEditor: SectionEditorTarget?
     @State private var pendingSectionDeletion: ChatSection?
     @State private var dropTarget: String?
-    @Namespace private var tabSpace
     /// Sections you folded away, one id per line; kept on this iPhone.
     @AppStorage("lumen.collapsedSections") private var collapsedText = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -58,21 +33,10 @@ struct SidebarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Group {
-                switch tab {
-                case .chats: chatsTab
-                case .projects: projectsTab
-                case .library:
-                    LibraryPanel(engine: engine) { id in
-                        if let chat = engine.savedConversations.first(where: { $0.id == id }) { selectConversation(chat) }
-                    }
-                }
-            }
-            .id(tab)
-            .transition(.opacity)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            // Each list scrolls on under the bar's glass.
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+            chatsTab
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // The list scrolls on under the button's glass.
+                .safeAreaInset(edge: .bottom, spacing: 0) { newChatBar }
         }
         .background(LumenPalette.canvas)
         .accessibilityElement(children: .contain)
@@ -100,17 +64,16 @@ struct SidebarView: View {
 
     // MARK: Header
 
-    /// The tab's name, with search and you (Settings) at the top, in reach of the eye rather than the thumb.
+    /// Chats, with search and you (Settings) at the top.
     private var header: some View {
         HStack(spacing: 10) {
-            Text(tab.title)
+            Text("Chats")
                 .font(.system(.title, design: .rounded, weight: .bold))
                 .foregroundStyle(LumenPalette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($headingFocused)
-                .contentTransition(.opacity)
             Spacer(minLength: 8)
             Button(action: search) {
                 Image(systemName: "magnifyingglass")
@@ -364,155 +327,23 @@ struct SidebarView: View {
         }
     }
 
-    // MARK: Projects
+    // MARK: New chat
 
-    private var projectsTab: some View {
-        let sorted = projects.sorted { $0.updatedAt > $1.updatedAt }
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                if !signedIn {
-                    emptyNote("Sign in to keep chats and instructions together in projects, on every device.")
-                } else if sorted.isEmpty {
-                    emptyNote("A project keeps related chats together, with instructions sent in each of them.")
-                } else {
-                    groupTitle("All")
-                    ForEach(sorted) { project in projectRow(project) }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 2)
-            .padding(.bottom, 20)
+    /// The sidebar's one main action, at the foot where the thumb is, in Lumen's colour.
+    private var newChatBar: some View {
+        Button(action: newChat) {
+            Label("New chat", systemImage: "square.and.pencil")
+                .font(LumenType.control)
+                .foregroundStyle(LumenPalette.accentOnFill)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .contentShape(.capsule)
         }
-    }
-
-    private func projectRow(_ project: LumenProject) -> some View {
-        let chats = engine.historyConversations.filter { $0.projectId == project.id && $0.archived != true }.count
-        let seconds = project.updatedAt > 100_000_000_000 ? project.updatedAt / 1000 : project.updatedAt
-        return Button { openProject(project.id) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "folder")
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(LumenPalette.ink)
-                    .frame(width: 34, height: 34)
-                    .background(LumenPalette.elevated, in: .rect(cornerRadius: 10, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(project.name)
-                        .font(LumenType.row)
-                        .foregroundStyle(LumenPalette.ink)
-                        .lineLimit(1)
-                    Text(chats == 0 ? "No chats yet" : chats == 1 ? "1 chat" : "\(chats) chats")
-                        .font(.footnote)
-                        .foregroundStyle(LumenPalette.muted)
-                }
-                Spacer(minLength: 6)
-                if seconds > 0 {
-                    Text(Date(timeIntervalSince1970: seconds), format: .dateTime.day().month(.abbreviated))
-                        .font(.footnote)
-                        .foregroundStyle(LumenPalette.muted)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-        }
-        .buttonStyle(LumenRowButtonStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("project-" + project.id)
-    }
-
-    private func emptyNote(_ text: String) -> some View {
-        Text(text)
-            .font(.subheadline)
-            .foregroundStyle(LumenPalette.muted)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 10)
-            .padding(.top, 6)
-    }
-
-    // MARK: Bottom bar
-
-    /// The three places as one strip of glass, the open one named, and beside it the thing you'd do there:
-    /// a new chat, or a new project. The only button in the sidebar in Lumen's colour.
-    private var bottomBar: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 0) {
-                ForEach(SidebarTab.allCases) { item in tabButton(item) }
-            }
-            .padding(4)
-            .glassEffect(.regular, in: .capsule)
-            .accessibilityElement(children: .contain)
-            Spacer(minLength: 0)
-            switch tab {
-            case .chats:
-                actionButton("New chat", symbol: "square.and.pencil", action: newChat)
-                    .accessibilityIdentifier("sidebarNewChat")
-            case .projects:
-                if signedIn {
-                    actionButton("New project", symbol: "plus", action: newProject)
-                        .accessibilityIdentifier("sidebarNewProject")
-                }
-            case .library:
-                EmptyView()
-            }
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .buttonStyle(LumenPressStyle())
+        .glassEffect(.regular.tint(LumenPalette.accent), in: .capsule)
+        .accessibilityIdentifier("sidebarNewChat")
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 6)
-        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: tab)
-        .sensoryFeedback(.selection, trigger: tab)
-    }
-
-    private func tabButton(_ item: SidebarTab) -> some View {
-        let on = tab == item
-        return Button {
-            guard tab != item else { return }
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { tab = item }
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: on ? item.selectedSymbol : item.symbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 22)
-                    .contentTransition(.symbolEffect(.replace))
-                if on {
-                    Text(item.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .leading)))
-                }
-            }
-            .foregroundStyle(on ? LumenPalette.ink : LumenPalette.muted)
-            .padding(.horizontal, on ? 14 : 11)
-            .frame(minHeight: 44)
-            .background {
-                if on {
-                    Capsule()
-                        .fill(LumenPalette.ink.opacity(0.1))
-                        .matchedGeometryEffect(id: "selectedTab", in: tabSpace)
-                }
-            }
-            .contentShape(.capsule)
-        }
-        .buttonStyle(LumenPressStyle())
-        .accessibilityLabel(item.title)
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier("sidebarTab-" + item.rawValue)
-    }
-
-    private func actionButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(LumenPalette.accentOnFill)
-                .frame(width: 52, height: 52)
-                .contentShape(.circle)
-        }
-        .buttonStyle(LumenPressStyle())
-        .glassEffect(.regular.tint(LumenPalette.accent), in: .circle)
-        .accessibilityLabel(title)
-        .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
     /// Up to two initials, from the first and last of your names.

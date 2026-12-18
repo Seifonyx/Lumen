@@ -94,7 +94,12 @@ final class LumenUITests: XCTestCase {
     private func tapModel(_ model: XCUIElement) {
         XCTAssertTrue(model.waitForExistence(timeout: 10))
         for _ in 0..<4 where !model.isHittable { app.collectionViews.firstMatch.swipeUp() }
-        model.tap()
+        // A tap while the list is still coasting from the swipe only stops it: tap again until the list closes.
+        for _ in 0..<3 {
+            model.tap()
+            if app.navigationBars["Models"].waitForNonExistence(timeout: 3) { return }
+        }
+        XCTFail("Choosing a model must close the model list")
     }
 
     private func dismissKeyboardByTappingTheConversation() {
@@ -296,6 +301,9 @@ final class LumenUITests: XCTestCase {
             openModelPicker(capture: "switcher-\(theme.lowercased())")
             capture("models-\(theme.lowercased())")
             app.buttons["Done"].tap()
+            for tab in ["chat", "projects", "library"] {
+                XCTAssertTrue(app.buttons["tab-" + tab].waitForExistence(timeout: 3), tab + " must be a tab at the foot of the screen")
+            }
             app.buttons["openSidebar"].tap()
             XCTAssertTrue(app.buttons["sidebarNewChat"].waitForExistence(timeout: 3))
             capture("sidebar-\(theme.lowercased())")
@@ -306,9 +314,6 @@ final class LumenUITests: XCTestCase {
             XCTAssertTrue(newChatRow.waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["sidebarSearchButton"].exists)
             // Nothing in the sidebar leads to a screen that isn't built yet; Router lives in Settings.
-            for tab in ["chats", "projects", "library"] {
-                XCTAssertTrue(app.buttons["sidebarTab-" + tab].exists, tab + " must be a sidebar tab")
-            }
             for placeholder in ["sidebar-projects", "sidebar-router", "sidebar-search", "sidebar-archive"] {
                 XCTAssertFalse(app.buttons[placeholder].exists, placeholder + " must not be offered")
             }
@@ -433,16 +438,16 @@ final class LumenUITests: XCTestCase {
         app.buttons["sendMessage"].tap()
         XCTAssertTrue(app.staticTexts["A native streamed reply."].waitForExistence(timeout: 15))
         // The Library gathers the files and photos from the chats.
-        openSidebar()
-        app.buttons["sidebarTab-library"].tap()
+        app.buttons["tab-library"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
         let items = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-item-'"))
         XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5), "Sent files must appear in the Library")
         XCTAssertGreaterThanOrEqual(items.count, 2, "Both the text file and the photo")
         app.segmentedControls.buttons["Photos"].tap()
         XCTAssertEqual(items.count, 1, "Photos shows only the photo")
         capture("library")
-        app.buttons["sidebarTab-chats"].tap()
-        XCTAssertTrue(app.buttons["sidebarNewChat"].waitForExistence(timeout: 5))
+        app.buttons["tab-chat"].tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
         settings()
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 20))
     }
@@ -482,6 +487,8 @@ final class LumenUITests: XCTestCase {
     }
 
     func testConnectedDeleteCleansTheCloudConversation() {
+        // Room for iOS's one-minute wait for the app to go idle after a touch-and-hold menu, seen on CI runners.
+        executionTimeAllowance = 240
         launchCleanChat()
         defer { app.terminate() }
         signInAndChooseModel()
@@ -627,7 +634,8 @@ final class LumenUITests: XCTestCase {
     }
 
     func testHistoryRenamePinArchiveAndSearchCachedMessages() {
-        executionTimeAllowance = 240
+        // Room for iOS's one-minute wait for the app to go idle after a touch-and-hold menu, seen on CI runners.
+        executionTimeAllowance = 360
         launchCleanChat()
         defer { app.terminate() }
         signInAndChooseModel()
@@ -762,12 +770,11 @@ final class LumenUITests: XCTestCase {
         launchCleanChat()
         defer { app.terminate() }
         signInAndChooseModel()
-        openSidebar()
-        app.buttons["sidebarTab-projects"].tap()
+        app.buttons["tab-projects"].tap()
         let project = app.buttons["project-fixture-project"]
-        XCTAssertTrue(project.waitForExistence(timeout: 30), "The web project must appear in the sidebar")
+        XCTAssertTrue(project.waitForExistence(timeout: 30), "The web project must appear in Projects")
         XCTAssertFalse(app.buttons["history-project-fixture-chat"].exists, "A project's chats are listed inside it")
-        capture("sidebar-projects")
+        capture("projects")
         project.tap()
         XCTAssertTrue(app.navigationBars["Fixture project"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["history-project-fixture-chat"].waitForExistence(timeout: 15))
@@ -779,8 +786,8 @@ final class LumenUITests: XCTestCase {
         app.buttons["sendMessage"].tap()
         XCTAssertTrue(app.staticTexts["A native streamed reply."].waitForExistence(timeout: 15))
 
-        openSidebar()
-        app.buttons["sidebarNewProject"].tap()
+        app.buttons["tab-projects"].tap()
+        app.buttons["projectsNewProject"].tap()
         let name = app.textFields["projectName"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()

@@ -51,7 +51,7 @@ struct LibraryView: View {
         .scrollContentBackground(.hidden)
         .background(LumenPalette.canvas)
         .navigationTitle("Library")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .sheet(item: $preview) { AttachmentPreview(file: $0) }
     }
 
@@ -85,58 +85,5 @@ struct LibraryRow: View {
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The Library tab of the sidebar: the same files and photos, sorted by kind, in the sidebar's own list.
-struct LibraryPanel: View {
-    @Bindable var engine: ChatEngine
-    var openChat: (String) -> Void
-    @State private var kind: LibraryEntry.Kind = .all
-    @State private var preview: ChatAttachment?
-
-    var body: some View {
-        let all = LibraryIndex.items(in: engine.savedConversations)
-        let shown = LibraryIndex.filter(all, kind: kind, query: "")
-        ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                Picker("Show", selection: $kind) {
-                    ForEach(LibraryEntry.Kind.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 4)
-                .padding(.bottom, 10)
-                .accessibilityIdentifier("libraryKind")
-                if shown.isEmpty {
-                    Text(all.isEmpty ? "Files and photos from your chats appear here." : "Nothing of this kind yet.")
-                        .font(.subheadline)
-                        .foregroundStyle(LumenPalette.muted)
-                        .padding(.horizontal, 10)
-                        .padding(.top, 4)
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(shown) { item in
-                            Button { open(item) } label: { LibraryRow(item: item).padding(.horizontal, 10) }
-                                .buttonStyle(LumenRowButtonStyle())
-                                .accessibilityIdentifier("library-item-" + item.file.id)
-                                .contextMenu {
-                                    Button("Open chat", systemImage: "bubble.left") { openChat(item.chatID) }
-                                }
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 2)
-            .padding(.bottom, 20)
-        }
-        .sheet(item: $preview) { AttachmentPreview(file: $0) }
-    }
-
-    /// Text previews from the chat itself; photos from this iPhone's copy, or the chat when there is none.
-    private func open(_ item: LibraryEntry) {
-        if item.file.kind == .text, item.file.text != nil { preview = item.file; return }
-        if let file = try? engine.attachment(id: item.file.id) { preview = file; return }
-        openChat(item.chatID)
     }
 }

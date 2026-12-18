@@ -1,9 +1,9 @@
 {
-  "title": "Smoother · 0.7.1",
-  "description": "Lumen stutters less, and keeps a private record of slowdowns and failures so problems can be found and fixed.",
+  "title": "Smoother still · 0.7.2",
+  "description": "Fixes for the stutters Lumen's new diagnostics found on a real iPhone.",
   "notes": [
-    "Smoother while a reply is written and while you type: Lumen no longer re-checks hundreds of models on every update, and saves your chats in the background.",
-    "Opening Lumen is lighter: your chats from the cloud are saved once instead of once per chat, and your keys are read in one go.",
-    "Settings › Diagnostics: Lumen keeps a 7-day record of freezes, stutters, crashes, failed replies and how long each model took. It stays on this iPhone and never includes your messages or keys. Share it from there when something goes wrong."
+    "Auto chooses a model in about a millisecond instead of a tenth of a second, so opening the keyboard and sending no longer stutter.",
+    "Long chats scroll and update smoothly while a reply is written: messages are formatted once, not again for every word.",
+    "The chat list in the sidebar opens and scrolls smoothly with hundreds of chats."
   ]
 }

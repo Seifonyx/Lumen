@@ -35,11 +35,11 @@ public enum AutoRouter {
     public static func analyze(text: String, hasImage: Bool, conversationCharacters: Int) -> RouteTask {
         let lower = text.lowercased()
         // Words match from the start of a word ("api" must not match "capital"), so stems such as "summar"
-        // still cover "summary" and "summarise".
+        // still cover "summary" and "summarise". Each list is one pattern, built once: building one per word
+        // for every message showed up as a stutter while the keyboard opened.
         func has(_ words: [String]) -> Bool {
-            words.contains { word in
-                lower.range(of: #"(^|[^\p{L}\p{N}])"# + NSRegularExpression.escapedPattern(for: word), options: .regularExpression) != nil
-            }
+            let pattern = WordPatterns.pattern(for: words)
+            return pattern.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil
         }
         var task = RouteTask()
         task.image = hasImage
@@ -57,6 +57,18 @@ public enum AutoRouter {
         task.quality = has(["in depth", "in-depth", "carefully", "thorough", "detailed", "best possible", "really think", "بالتفصيل"])
         task.quick = !task.image && !task.code && !task.reasoning && !task.writing && !task.long && !task.quality && text.count < 280
         return task
+    }
+
+    private final class WordPatterns: @unchecked Sendable {
+        private static let lock = NSLock()
+        nonisolated(unsafe) private static var built: [[String]: NSRegularExpression] = [:]
+        static func pattern(for words: [String]) -> NSRegularExpression {
+            if let hit = lock.withLock({ built[words] }) { return hit }
+            let alternatives = words.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+            let regex = try! NSRegularExpression(pattern: #"(^|[^\p{L}\p{N}])(?:"# + alternatives + ")")
+            lock.withLock { built[words] = regex }
+            return regex
+        }
     }
 
     /// Scores and the reasons behind them use these, worked out once per model.

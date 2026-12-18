@@ -13,6 +13,19 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
+- **In progress: 0.7.2, branch `native/smoother-0.7.2`, with fixes from the first real diagnostics** (pulled over USB 2026-12-18 from 0.7.1: 70 events, one session).
+  - **What the log showed:**
+    - No freezes over 250 ms.
+    - 16 stutter windows lost 3.2 s of frames, with late frames of 50–180 ms on the chat screen and the sidebar.
+    - Auto's plan took 104 ms on the main thread (`planMs`). It runs when the composer gets focus and again on send, both during the keyboard animation.
+    - The hedge worked on real services: Gemini hadn't started after 2.5 s, so Groq was raced and answered in 0.35 s.
+  - **Fixes:**
+    - `ModelProfileCache` keeps each model's traits instead of running about 30 regexes per model per plan.
+    - `AutoRouter.analyze` builds one compiled pattern per word list, instead of about 80 regex compilations per message.
+    - `MarkdownBlocks.parse` and `MessageContent.inline` cache by text, because every message re-parsed on every streamed word.
+    - The sidebar's chat list is a `LazyVStack` and is computed once per body.
+  - **Checks:** LumenCore has 208 tests, including `SpeedTests`: four plans over 300 models in under 80 ms, in a debug build.
+  - **Next:** release, then the owner uses it and the log is pulled again. If stutters remain, add main-thread stack sampling to `HangWatch` for late frames over 50 ms; that needs dSYMs from the archive to symbolicate.
 - **0.7.1 "Smoother" is released** (#172, merged 2026-12-18). It is prerelease `native-ios-v0.7.1`; the feed's `sha256` `4635d274…` matches the IPA. The phone was still on 0.7.0 at release time. The owner updated to 0.7.0 in LiveContainer; over USB it read 0.7.0 with the same `LCDataUUID`. They report stutters and "some bugs", not yet described.
   - **Diagnostics:**
     - `LumenCore/Diagnostics.swift` writes an on-device JSONL log to `Application Support/Lumen/Logs`, kept 7 days and capped at 8 MB. Secrets, e-mail addresses and URL queries are redacted (tested).

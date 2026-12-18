@@ -18,8 +18,15 @@ struct MessageContent: View {
     }
 }
 
-private func inline(_ text: String) -> AttributedString {
-    (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+/// Kept per text for the same reason as MarkdownBlocks.parse: every visible message redraws while a reply streams.
+@MainActor private var inlineCache: [String: AttributedString] = [:]
+
+@MainActor private func inline(_ text: String) -> AttributedString {
+    if let hit = inlineCache[text] { return hit }
+    let value = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    if inlineCache.count > 2_000 { inlineCache.removeAll() }
+    inlineCache[text] = value
+    return value
 }
 
 private struct MarkdownBlockView: View {

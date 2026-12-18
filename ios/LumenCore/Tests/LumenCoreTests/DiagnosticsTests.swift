@@ -185,3 +185,28 @@ import Testing
         #expect(store.saves == before + 1)
     }
 }
+
+@Suite struct SpeedTests {
+    @Test func autoPicksQuicklyFromHundredsOfModels() {
+        let families = ["llama-3.3-70b-versatile", "gemma-4-31b-it", "qwen3-235b-a22b", "deepseek-r1-distill", "mistral-small-latest", "gpt-oss-120b", "command-r7b"]
+        let providers = ["groq", "gemini", "openrouter", "cloudflare", "huggingface", "cohere"]
+        let models = (0..<300).map { n in
+            AIModel(id: "\(families[n % families.count])-\(n)", name: "Model \(n)", providerId: providers[n % providers.count])
+        }
+        _ = AutoRouter.plan(text: "warm", hasImage: false, conversationCharacters: 0, models: models)
+        let clock = ContinuousClock()
+        let took = clock.measure {
+            for text in ["hi", "Fix this Swift function", "اكتب رسالة", "Prove it step by step"] {
+                _ = AutoRouter.plan(text: text, hasImage: false, conversationCharacters: 2_000, models: models)
+            }
+        }
+        // On the phone this was 104 ms for one message with 200 models, while the keyboard animated.
+        #expect(took < .milliseconds(80), "Four plans over 300 models took \(took)")
+    }
+
+    @Test func markdownIsParsedOncePerText() {
+        let text = "# Title\n\n- one\n- two\n\n```swift\nlet x = 1\n```"
+        #expect(MarkdownBlocks.parse(text) == MarkdownBlocks.parseUncached(text))
+        #expect(MarkdownBlocks.parse(text) == MarkdownBlocks.parse(text))
+    }
+}

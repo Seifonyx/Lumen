@@ -86,14 +86,16 @@ struct SidebarView: View {
                     }
                     LumenSectionHeader(title: "Conversations")
 
-                    if looseConversations.isEmpty {
+                    let conversations = looseConversations
+                    if conversations.isEmpty {
                         Text("Your chats will appear here.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .padding(.top, 8)
                     } else {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(looseConversations) { conv in
+                        // Lazy: only the rows on screen are built (an account can have hundreds of chats).
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            ForEach(conversations) { conv in
                                 Button {
                                     selectConversation(conv)
                                 } label: {

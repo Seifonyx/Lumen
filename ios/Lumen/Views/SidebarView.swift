@@ -313,54 +313,57 @@ struct SidebarView: View {
     /// You, search and a new chat, together where your thumb rests: one strip of glass at the foot of the sidebar.
     private var dock: some View {
         let count = engine.historyConversations.count
-        return GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                Button(action: settings) {
-                    Text(initial)
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
-                        .foregroundStyle(LumenPalette.ink)
-                        .frame(width: 50, height: 50)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                }
-                .buttonStyle(LumenPressStyle())
-                .accessibilityLabel((auth.currentUser?.displayName).map { "\($0), Settings" } ?? "Settings")
-                .accessibilityIdentifier("openSettings")
-
-                Button(action: search) {
-                    HStack(spacing: 9) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(LumenPalette.muted)
-                            .accessibilityHidden(true)
-                        // How much there is to search, as a hint of what the field reaches.
-                        Text(count > 1 ? "Search \(count) chats" : "Search")
-                            .font(.body)
-                            .foregroundStyle(LumenPalette.muted)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .contentShape(.capsule)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                }
-                .buttonStyle(LumenPressStyle())
-                .accessibilityLabel("Search chats")
-                .accessibilityHint("Finds chats by their names and messages.")
-                .accessibilityIdentifier("sidebarSearchButton")
-
-                Button(action: newChat) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(LumenPalette.accentOnFill)
-                        .frame(width: 50, height: 50)
-                        .glassEffect(.regular.tint(LumenPalette.accent).interactive(), in: .circle)
-                }
-                .buttonStyle(LumenPressStyle())
-                .accessibilityLabel("New chat")
-                .accessibilityIdentifier("sidebarNewChat")
+        // A plain row: in a GlassEffectContainer the avatar's button shrank to its letter and missed taps.
+        return HStack(spacing: 10) {
+            Button(action: settings) {
+                Text(initial)
+                    .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    .foregroundStyle(LumenPalette.ink)
+                    .frame(width: 50, height: 50)
+                    .contentShape(.circle)
             }
+            .buttonStyle(LumenPressStyle())
+            // Glass on the button, not inside its label: interactive glass in a label took the touch and the
+            // button never fired (every UI test that opened Settings from here failed).
+            .glassEffect(.regular, in: .circle)
+            .accessibilityLabel((auth.currentUser?.displayName).map { "\($0), Settings" } ?? "Settings")
+            .accessibilityIdentifier("openSettings")
+
+            Button(action: search) {
+                HStack(spacing: 9) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(LumenPalette.muted)
+                        .accessibilityHidden(true)
+                    // How much there is to search, as a hint of what the field reaches.
+                    Text(count > 1 ? "Search \(count) chats" : "Search")
+                        .font(.body)
+                        .foregroundStyle(LumenPalette.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .contentShape(.capsule)
+            }
+            .buttonStyle(LumenPressStyle())
+            .glassEffect(.regular, in: .capsule)
+            .accessibilityLabel("Search chats")
+            .accessibilityHint("Finds chats by their names and messages.")
+            .accessibilityIdentifier("sidebarSearchButton")
+
+            Button(action: newChat) {
+                Image(systemName: "square.and.pencil")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(LumenPalette.accentOnFill)
+                    .frame(width: 50, height: 50)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(LumenPressStyle())
+            .glassEffect(.regular.tint(LumenPalette.accent), in: .circle)
+            .accessibilityLabel("New chat")
+            .accessibilityIdentifier("sidebarNewChat")
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)

@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.7.0",
+          "date": "2026-12-18",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.7.0/Lumen.ipa",
+          "size": 7866193,
+          "sha256": "ae8d85b8bbabedb55181fe844dbf0946a9b4b29a0aec75491ece3cf63ba85de1",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Lumen now reaches every AI service the web app does, and Auto picks faster, picks better and switches in a moment when a model fails.\n\n\u2022 32 AI services, the same as the web: OpenRouter, Cerebras, Mistral, DeepSeek, xAI, Perplexity, Cloudflare and more join Groq, Gemini, OpenAI and Anthropic. Keys you saved in your Lumen account load by themselves.\n\u2022 Auto learns how fast each of your models starts answering on this iPhone and how reliably it answers, and uses that with what each model is best at.\n\u2022 When a model hits its limit, is down or refuses a key, Auto moves to another service at once. When a model is slow to start, a free one is raced against it and the first to answer wins.\n\u2022 The models list shows which ones read images, think first or are fast here. Search by model or service, and swipe a model to make it a favourite.\n\u2022 Thinking models show their reasoning while they work; tap Thought process to read it afterwards.\n\u2022 Lumen opens with your models ready, and connects to the service while you type so the reply starts sooner."
+        },
+        {
           "version": "0.6.3",
           "date": "2026-12-18",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.6.3/Lumen.ipa",

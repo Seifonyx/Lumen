@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.7.1",
+          "date": "2026-12-18",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.7.1/Lumen.ipa",
+          "size": 7964313,
+          "sha256": "4635d2745542c6300415eae1cca181b605da04a6feaba110a223020cc123f3df",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Lumen stutters less, and keeps a private record of slowdowns and failures so problems can be found and fixed.\n\n\u2022 Smoother while a reply is written and while you type: Lumen no longer re-checks hundreds of models on every update, and saves your chats in the background.\n\u2022 Opening Lumen is lighter: your chats from the cloud are saved once instead of once per chat, and your keys are read in one go.\n\u2022 Settings \u203a Diagnostics: Lumen keeps a 7-day record of freezes, stutters, crashes, failed replies and how long each model took. It stays on this iPhone and never includes your messages or keys. Share it from there when something goes wrong."
+        },
+        {
           "version": "0.7.0",
           "date": "2026-12-18",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.7.0/Lumen.ipa",

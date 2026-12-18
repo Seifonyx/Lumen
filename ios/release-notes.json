@@ -4,6 +4,6 @@
   "notes": [
     "When a new version is out, Lumen shows what's new. Later, find it in Settings › About.",
     "In LiveContainer, tap Update: Lumen downloads and checks the new version, then opens LiveContainer's list. Open Lumen there to finish. Your chats and settings stay.",
-    "Installed with SideStore? Update hands the new version to SideStore."
+    "Installed with AltStore or SideStore? Update hands the new version to the store that installed Lumen."
   ]
 }

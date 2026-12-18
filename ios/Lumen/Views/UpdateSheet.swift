@@ -156,7 +156,11 @@ struct UpdateSheet: View {
     }
 
     private var primaryTitle: String {
-        if updater.host == .sideStore { return "Update in SideStore" }
+        switch updater.host {
+        case .altStore, .sideStore: return "Update in \(updater.host.storeName ?? "")"
+        case .unknown: return "Download the IPA"
+        case .liveContainer: break
+        }
         switch updater.install {
         case .idle: return "Update"
         case .downloading: return "Downloading"
@@ -168,7 +172,8 @@ struct UpdateSheet: View {
 
     private var footnote: String {
         switch updater.host {
-        case .sideStore: "SideStore downloads and installs it. Your chats and settings stay."
+        case .altStore, .sideStore: "\(updater.host.storeName ?? "") downloads and installs it. Your chats and settings stay."
+        case .unknown: "Opens the new Lumen.ipa, to install the way you installed Lumen."
         case .liveContainer: "Your chats and settings stay. Lumen closes, and opening it from LiveContainer's list finishes the update."
         }
     }

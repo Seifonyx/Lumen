@@ -6,15 +6,14 @@ import ObjectiveC
 import ZIPFoundation
 import LumenCore
 
-/// How this copy of Lumen was installed decides how it updates.
-enum InstallHost: Equatable, Sendable {
-    /// Inside LiveContainer an app can change its own files: Lumen replaces its app folder, and LiveContainer
-    /// prepares and signs the new version when Lumen is next opened from its list.
-    case liveContainer
-    /// Installed by SideStore, whose apps can't change themselves: SideStore downloads and installs the update.
-    case sideStore
-
-    static func detect() -> InstallHost { LiveContainer.available ? .liveContainer : .sideStore }
+extension UpdateInstaller {
+    /// This copy of Lumen: inside LiveContainer, or signed by AltStore or SideStore (each leaves a URL scheme of
+    /// its own in Lumen's Info.plist).
+    static var current: UpdateInstaller {
+        let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
+        let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        return detect(insideLiveContainer: LiveContainer.available, urlSchemes: schemes)
+    }
 }
 
 /// LiveContainer's helper class, present in every app it runs (LiveContainer/LCSharedUtils.m).
@@ -63,7 +62,7 @@ enum LiveContainer {
     }
     /// Whether this copy of Lumen looks for updates at all. Simulator tests turn it on only where they test it.
     let enabled: Bool
-    let host: InstallHost
+    let host: UpdateInstaller
     let current: AppVersion
     private let feedURL: URL
     private let allowLocalTestServer: Bool
@@ -75,7 +74,7 @@ enum LiveContainer {
     @ObservationIgnored private var afterInstall: (@MainActor (AppUpdater) -> Void)?
     @ObservationIgnored private var handOff: (@MainActor (AppUpdater) -> Void)?
 
-    init(enabled: Bool = true, host: InstallHost = .detect(), feedURL: URL = UpdateFeed.url, allowLocalTestServer: Bool = false,
+    init(enabled: Bool = true, host: UpdateInstaller = .current, feedURL: URL = UpdateFeed.url, allowLocalTestServer: Bool = false,
          appFolder: URL = Bundle.main.bundleURL, defaults: UserDefaults = .standard,
          workFolder: URL = FileManager.default.temporaryDirectory.appendingPathComponent("LumenUpdate", isDirectory: true)) {
         self.enabled = enabled
@@ -148,8 +147,8 @@ enum LiveContainer {
     /// Starts the update the way this copy of Lumen can take it.
     func update(to update: AppUpdate) {
         switch host {
-        case .sideStore:
-            openInSideStore(update.latest)
+        case .altStore, .sideStore, .unknown:
+            openInStore(update.latest)
         case .liveContainer:
             guard !isBusy, install != .installed else { return }
             note = nil
@@ -167,14 +166,15 @@ enum LiveContainer {
         }
     }
 
-    private func openInSideStore(_ release: UpdateRelease) {
-        var link = URLComponents()
-        link.scheme = "sidestore"
-        link.host = "install"
-        link.queryItems = [URLQueryItem(name: "url", value: release.downloadURL.absoluteString)]
+    /// AltStore and SideStore download the IPA and install it over Lumen themselves; anywhere else the IPA opens
+    /// in Safari to be installed the way Lumen was.
+    private func openInStore(_ release: UpdateRelease) {
+        let link = host.installLink(for: release.downloadURL) ?? release.downloadURL
+        let store = host.storeName
         Task {
-            if let url = link.url, await UIApplication.shared.open(url) { return }
-            install = .failed("SideStore didn't open. Update Lumen from SideStore's My Apps tab.")
+            if await UIApplication.shared.open(link) { return }
+            install = .failed(store.map { "\($0) didn't open. Update Lumen from \($0)'s My Apps tab." }
+                              ?? "The download didn't open. Try again.")
         }
     }
 

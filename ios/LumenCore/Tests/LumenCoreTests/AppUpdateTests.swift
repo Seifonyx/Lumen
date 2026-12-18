@@ -96,6 +96,30 @@ import Testing
     }
 }
 
+@Suite struct UpdateInstallerTests {
+    @Test func tellsWhichStoreSignedLumenFromTheSchemeItAdded() {
+        let own = ["com.googleusercontent.apps.318861546094-abc", "lumen"]
+        #expect(UpdateInstaller.detect(insideLiveContainer: false, urlSchemes: own + ["altstore-io.github.seifonyx.lumen"]) == .altStore)
+        #expect(UpdateInstaller.detect(insideLiveContainer: false, urlSchemes: own + ["sidestore-io.github.seifonyx.lumen.M2WDSAZ2A5"]) == .sideStore)
+        #expect(UpdateInstaller.detect(insideLiveContainer: false, urlSchemes: own) == .unknown)
+        // Moved from SideStore to AltStore: AltStore's scheme comes last.
+        #expect(UpdateInstaller.detect(insideLiveContainer: false,
+                                       urlSchemes: own + ["sidestore-io.github.seifonyx.lumen", "altstore-io.github.seifonyx.lumen"]) == .altStore)
+        #expect(UpdateInstaller.detect(insideLiveContainer: true, urlSchemes: own + ["altstore-io.github.seifonyx.lumen"]) == .liveContainer)
+    }
+
+    @Test func handsTheIPAToTheStoresOwnInstallLink() throws {
+        let ipa = URL(string: "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.6.3/Lumen.ipa")!
+        let alt = try #require(UpdateInstaller.altStore.installLink(for: ipa))
+        #expect(alt.scheme == "altstore" && alt.host == "install")
+        #expect(URLComponents(url: alt, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "url" }?.value == ipa.absoluteString)
+        #expect(UpdateInstaller.sideStore.installLink(for: ipa)?.scheme == "sidestore")
+        #expect(UpdateInstaller.liveContainer.installLink(for: ipa) == nil)
+        #expect(UpdateInstaller.unknown.installLink(for: ipa) == nil)
+        #expect(UpdateInstaller.altStore.storeName == "AltStore")
+    }
+}
+
 @Suite struct BundleReplacementTests {
     private let fm = FileManager.default
 
@@ -154,6 +178,21 @@ import Testing
         #expect(String(data: try Data(contentsOf: backup.appendingPathComponent("Lumen")), encoding: .utf8) == "old")
         #expect(read(backup.appendingPathComponent("LCAppInfo.plist"))?["LCPatchRevision"] as? Int == 7)
         #expect(!fm.fileExists(atPath: new.path))
+    }
+
+    @Test func keepsLiveContainersOwnBundleIDWhenThatOptionIsOn() throws {
+        let root = workspace()
+        defer { try? fm.removeItem(at: root) }
+        let current = root.appendingPathComponent("current.app")
+        let new = root.appendingPathComponent("new.app")
+        try makeApp(at: current, identifier: "com.kdt.livecontainer.ABCDE12345", version: "0.6.2", record: [
+            "LCPatchRevision": 7, "doUseLCBundleId": true, "LCOrignalBundleIdentifier": "io.github.seifonyx.lumen"
+        ], marker: "old")
+        try makeApp(at: new, version: "0.6.3", marker: "new")
+        try BundleReplacement.prepare(newBundle: new, current: current, expectedVersion: AppVersion("0.6.3")!)
+        #expect(read(new.appendingPathComponent("Info.plist"))?["CFBundleIdentifier"] as? String == "com.kdt.livecontainer.ABCDE12345")
+        #expect(read(new.appendingPathComponent("Info.plist"))?["CFBundleShortVersionString"] as? String == "0.6.3")
+        #expect(read(new.appendingPathComponent("LCAppInfo.plist"))?["LCOrignalBundleIdentifier"] as? String == "io.github.seifonyx.lumen")
     }
 
     @Test func refusesAnythingButTheExpectedLumen() throws {

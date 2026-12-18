@@ -24,8 +24,9 @@ Add the source in SideStore, or download `Lumen.ipa` from a `native-ios-v…` re
 version once, with What's New; afterwards it waits in Settings › About. Inside LiveContainer, Update downloads the IPA,
 checks it against the feed's `sha256` (written by `scripts/publish.py`), unpacks it over Lumen's own app folder while
 carrying LiveContainer's `LCAppInfo.plist` minus `LCPatchRevision`, and opens LiveContainer's list: opening Lumen
-there prepares and signs the new version, with the same data. Installed with SideStore, Update opens
-`sidestore://install?url=…`. See `Lumen/Services/AppUpdater.swift` and `LumenCore/…/AppUpdate.swift`.
+there prepares and signs the new version, with the same data. Installed with AltStore or
+SideStore (told apart by the `altstore-…`/`sidestore-…` scheme each adds when signing), Update opens that store's
+`altstore://install?url=…` or `sidestore://install?url=…`. See `Lumen/Services/AppUpdater.swift` and `LumenCore/…/AppUpdate.swift`.
 The native identity is separate from the legacy `.demo` IPA. Firebase has clients for both the base bundle
 and SideStore's current `M2WDSAZ2A5` suffix. `Resources/FirebaseClients.json` contains public app configuration,
 not a service account. A different signing team requires its own Firebase iOS registration/configuration.

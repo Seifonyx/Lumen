@@ -120,6 +120,52 @@ public enum UpdateFeed {
     }
 }
 
+/// Who installed this copy of Lumen, which decides how an update is installed.
+public enum UpdateInstaller: Equatable, Sendable {
+    /// Inside LiveContainer, which lets an app replace its own files.
+    case liveContainer
+    case altStore
+    case sideStore
+    /// Anything else (a computer, another installer): the IPA is downloaded and installed by hand.
+    case unknown
+
+    /// AltStore and SideStore each add a URL scheme of their own to every app they sign, "altstore-<bundle ID>" and
+    /// "sidestore-<bundle ID>" (ResignAppOperation in each), appended after the app's own. The last one is the
+    /// store that signed it most recently, in case the app moved from one store to the other.
+    public static func detect(insideLiveContainer: Bool, urlSchemes: [String]) -> UpdateInstaller {
+        if insideLiveContainer { return .liveContainer }
+        for scheme in urlSchemes.reversed().map({ $0.lowercased() }) {
+            if scheme.hasPrefix("altstore-") { return .altStore }
+            if scheme.hasPrefix("sidestore-") { return .sideStore }
+        }
+        return .unknown
+    }
+
+    public var storeName: String? {
+        switch self {
+        case .altStore: "AltStore"
+        case .sideStore: "SideStore"
+        case .liveContainer, .unknown: nil
+        }
+    }
+
+    /// The store's own link that downloads an IPA and installs it over the app ("install" in AltStore's
+    /// SceneDelegate and SideStore's URLHandler); nil where there is no store to hand it to.
+    public func installLink(for download: URL) -> URL? {
+        let scheme: String
+        switch self {
+        case .altStore: scheme = "altstore"
+        case .sideStore: scheme = "sidestore"
+        case .liveContainer, .unknown: return nil
+        }
+        var link = URLComponents()
+        link.scheme = scheme
+        link.host = "install"
+        link.queryItems = [URLQueryItem(name: "url", value: download.absoluteString)]
+        return link.url
+    }
+}
+
 /// When Lumen looks for an update by itself, and when it offers one without being asked.
 public enum UpdateSchedule {
     /// At most this often, so opening Lumen many times a day doesn't ask GitHub every time.
@@ -179,6 +225,7 @@ public enum UpdateDownloadCheck {
 public enum BundleReplacement {
     public static let liveContainerRecord = "LCAppInfo.plist"
     public static let patchMarker = "LCPatchRevision"
+    public static let useHostBundleID = "doUseLCBundleId"
 
     /// The app inside an unpacked IPA: its one `Payload/*.app` folder.
     public static func appBundle(inUnpackedIPA root: URL, fileManager: FileManager = .default) throws -> URL {
@@ -210,6 +257,15 @@ public enum BundleReplacement {
             carried.removeValue(forKey: patchMarker)
             let data = try PropertyListSerialization.data(fromPropertyList: carried, format: .binary, options: 0)
             try data.write(to: target, options: .atomic)
+            // LiveContainer's "use LiveContainer's bundle ID" option rewrites the app's Info.plist when it is turned
+            // on (LCAppInfo.m, setDoUseLCBundleId), keeping the original ID in the record; the new app gets the same.
+            if carried[useHostBundleID] as? Bool == true,
+               let hostID = try plist(at: current.appendingPathComponent("Info.plist"))?["CFBundleIdentifier"] as? String {
+                var newInfo = info
+                newInfo["CFBundleIdentifier"] = hostID
+                try PropertyListSerialization.data(fromPropertyList: newInfo, format: .binary, options: 0)
+                    .write(to: newBundle.appendingPathComponent("Info.plist"), options: .atomic)
+            }
         } catch {
             throw AppUpdateError.fileOperation("LiveContainer's settings for Lumen could not be copied")
         }

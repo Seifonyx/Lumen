@@ -20,7 +20,11 @@ Both share the same Google/Firebase account and Firestore data. The native app w
   - **In LiveContainer:** Update downloads the IPA and checks its `sha256`, which `publish.py` now writes into the feed. It unpacks it with ZIPFoundation 0.9.20 and swaps Lumen's app folder, carrying `LCAppInfo.plist` minus `LCPatchRevision`. It then opens LiveContainer's list through `LCSharedUtils launchToGuestAppWithURL: livecontainer://livecontainer-launch?bundle-name=ui`.
   - Opening Lumen from that list re-patches and signs it, because LiveContainer's `patchExecAndSignIfNeed` runs whenever the marker is missing. Data stays.
   - LiveContainer's own `livecontainer://install` link shows "restart to install" when opened from inside a guest app, so Lumen can't use it.
-  - **With SideStore:** Update opens `sidestore://install?url=<ipa>`.
+  - **With AltStore or SideStore:** the owner uses **AltStore Classic** (2.3 is current) as well as SideStore. Lumen tells them apart by the scheme each adds when signing (`altstore-<bundle ID>` or `sidestore-<bundle ID>`, the last one wins). Update then opens `altstore://install?url=<ipa>` or `sidestore://install?url=<ipa>`. Any other installer gets the IPA link.
+  - **Feed:** AltStore's source format has its own optional per-version `sha256` (`AltStoreCore/Model/AppVersion.swift`), so the new key is standard.
+  - **Checked against LiveContainer 3.8.0,** the latest stable release (2026-07-17), not only `main`.
+  - **LiveContainer's "use LiveContainer's bundle ID" option** rewrites Info.plist's `CFBundleIdentifier`. The update keeps that state. Lumen's Firebase setup crashes under that option anyway (no client for that ID), so it must stay off for Lumen.
+  - **AltStore signed with a different Apple ID** than SideStore would give Lumen a new bundle-ID suffix without a Firebase client. Lumen would crash at launch: `FirebaseClientConfiguration` → `preconditionFailure`.
 - **Code:**
   - `LumenCore/Sources/LumenCore/AppUpdate.swift`, with tests in `AppUpdateTests.swift`.
   - `Lumen/Services/AppUpdater.swift` and `Lumen/Views/UpdateSheet.swift`, plus the Settings row.

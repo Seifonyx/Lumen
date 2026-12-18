@@ -93,10 +93,10 @@ struct RootView: View {
                     .navigationTitle(engine.isTemporary ? "Temporary chat" : engine.currentConversation.messages.isEmpty ? "Lumen" : engine.currentConversation.title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        // Lumen draws its own, smaller glass for these: the system's 44-point bubbles crowded the title.
+                        // Lumen draws its own glass at the system's 44-point size, so the pair on the right shares one capsule.
                         ToolbarItem(placement: .topBarLeading) {
                             LumenBarButton(title: "Open sidebar", symbol: "text.alignleft") { setSidebar(true) }
-                                .background { Circle().fill(.clear).frame(width: 38, height: 38).glassEffect(.regular, in: .circle) }
+                                .background { Circle().fill(.clear).frame(width: 44, height: 44).glassEffect(.regular, in: .circle) }
                                 .accessibilityIdentifier("openSidebar")
                         }
                         .sharedBackgroundVisibility(.hidden)
@@ -114,8 +114,8 @@ struct RootView: View {
                                     .accessibilityIdentifier("newChat")
                                     .keyboardShortcut("n", modifiers: .command)
                             }
-                            .padding(.horizontal, 2)
-                            .background { Capsule().fill(.clear).frame(height: 38).glassEffect(.regular, in: .capsule) }
+                            .padding(.horizontal, 3)
+                            .background { Capsule().fill(.clear).frame(height: 44).glassEffect(.regular, in: .capsule) }
                         }
                         .sharedBackgroundVisibility(.hidden)
                         ToolbarItem(placement: .principal) {

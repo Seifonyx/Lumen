@@ -172,9 +172,22 @@ struct RootView: View {
                 .overlay {
                     if sidebarMounted {
                         // The chat dims as it moves aside, and tapping what's left of it closes the sidebar.
+                        // Rounded like the screen's corners, with a hairline edge, so the chat reads as a card set
+                        // aside. Drawn as an overlay rather than by clipping the chat, which would cost a frame per step.
                         Button { setSidebar(false) } label: {
-                            Rectangle()
+                            RoundedRectangle(cornerRadius: 44, style: .continuous)
                                 .fill(.black.opacity(0.2 * min(1, sidebarProgress)))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 44, style: .continuous)
+                                        .strokeBorder(LumenPalette.stroke, lineWidth: 1)
+                                        .opacity(min(1, sidebarProgress * 2))
+                                }
+                                .background {
+                                    // Outside the card's corners, the sidebar's own colour (one even-odd shape: cheap).
+                                    CardCorners(radius: 44)
+                                        .fill(LumenPalette.canvas, style: FillStyle(eoFill: true))
+                                        .opacity(min(1, sidebarProgress * 3))
+                                }
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -393,5 +406,15 @@ struct RootView: View {
             engine.selectModel(model)
         } else { engine.clearSelectedModel() }
         if !engine.isTemporary { Task { await sync.loadMessages(chatID: chat.id) } }
+    }
+}
+
+/// The parts of a rectangle outside its rounded corners.
+private struct CardCorners: Shape {
+    let radius: CGFloat
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        path.addRoundedRect(in: rect, cornerSize: CGSize(width: radius, height: radius), style: .continuous)
+        return path
     }
 }

@@ -367,9 +367,11 @@ struct SidebarView: View {
         .padding(.bottom, 6)
     }
 
+    /// Up to two initials, from the first and last of your names.
     private var initial: String {
-        let name = auth.currentUser?.displayName.trimmingCharacters(in: .whitespaces) ?? ""
-        return name.first.map { String($0).uppercased() } ?? "L"
+        let words = (auth.currentUser?.displayName ?? "").split(whereSeparator: \.isWhitespace)
+        let letters = [words.first?.first, words.count > 1 ? words.last?.first : nil].compactMap { $0 }
+        return letters.isEmpty ? "L" : String(letters).uppercased()
     }
 
     private func row(_ title: String, icon: String, action: @escaping () -> Void) -> some View {

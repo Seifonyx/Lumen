@@ -59,6 +59,7 @@ SHARDS = {
         'testAccessibilityAuditOfTheMainScreens',
         'testProjectsSyncWithTheWeb',
         'testVoiceSiriAndLinksStartChats',
+        'testAnUpdateIsOfferedOnceAndInstallsInPlace',
     ),
     'features': (
         'testConnectedDeleteCleansTheCloudConversation',

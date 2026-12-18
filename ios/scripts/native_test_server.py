@@ -131,6 +131,43 @@ def seed():
     return uid
 
 
+UPDATE_VERSION = '99.0.0'
+UPDATE_PREFIX = '/v1/lumen-update/'
+
+
+def update_ipa():
+    """A small stand-in Lumen IPA at UPDATE_VERSION: the app's own self-update installs it in the simulator, over a
+    stand-in LiveContainer app folder (AppUpdater.integration)."""
+    import hashlib, io, plistlib, zipfile
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('Payload/Lumen.app/Info.plist', plistlib.dumps({
+            'CFBundleIdentifier': 'io.github.seifonyx.lumen', 'CFBundleExecutable': 'Lumen',
+            'CFBundleShortVersionString': UPDATE_VERSION, 'CFBundleVersion': '1'}, fmt=plistlib.FMT_BINARY))
+        executable = zipfile.ZipInfo('Payload/Lumen.app/Lumen', date_time=(2026, 1, 1, 0, 0, 0))
+        executable.external_attr = 0o100755 << 16
+        executable.compress_type = zipfile.ZIP_DEFLATED
+        archive.writestr(executable, b'\xcf\xfa\xed\xfe' + b'fixture executable ' * 8192)
+        archive.writestr('Payload/Lumen.app/Frameworks/Fixture.framework/Fixture', b'fixture framework ' * 1024)
+    data = buffer.getvalue()
+    return data, hashlib.sha256(data).hexdigest()
+
+
+UPDATE_IPA, UPDATE_SHA256 = update_ipa()
+
+
+def update_feed():
+    base = 'http://127.0.0.1:18081' + UPDATE_PREFIX
+    return {'name': 'Lumen Native (fixture)', 'apps': [{
+        'name': 'Lumen', 'bundleIdentifier': 'io.github.seifonyx.lumen', 'versions': [
+            {'version': UPDATE_VERSION, 'date': '2026-12-18', 'downloadURL': base + 'Lumen.ipa', 'size': len(UPDATE_IPA),
+             'sha256': UPDATE_SHA256, 'minOSVersion': '26.0',
+             'localizedDescription': 'Updates install from inside Lumen.\n\n• FIXTURE_UPDATE_NOTE'},
+            {'version': '98.0.0', 'date': '2026-12-01', 'downloadURL': base + 'missing.ipa', 'size': 1,
+             'minOSVersion': '26.0', 'localizedDescription': 'An earlier fixture update.'},
+        ]}]}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_): pass
     def response(self, status, body):
@@ -142,6 +179,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
     def authorized(self): return self.headers.get('Authorization') == 'Bearer fixture-provider-key'
     def do_GET(self):
+        if self.path == UPDATE_PREFIX + 'feed.json': return self.response(200, update_feed())
+        if self.path == UPDATE_PREFIX + 'Lumen.ipa':
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Length', str(len(UPDATE_IPA)))
+            self.end_headers()
+            self.wfile.write(UPDATE_IPA)
+            return
+        if self.path.startswith(UPDATE_PREFIX): return self.response(404, {'error': 'no such fixture file'})
         if not self.authorized(): return self.response(401, {'error': 'fixture rejected'})
         return self.response(200, {'data': [{'id': 'fixture-model', 'active': True}, {'id': 'meta-llama/llama-4-scout-17b-16e-instruct', 'active': True}]})
     def do_POST(self):

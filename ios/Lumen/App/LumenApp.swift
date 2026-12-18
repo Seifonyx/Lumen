@@ -31,17 +31,31 @@ import GoogleSignIn
 
     var body: some Scene {
         WindowGroup {
+            @Bindable var updater = runtime.updater
             RootView(composer: runtime.composer, engine: runtime.engine, auth: runtime.auth,
                      connections: runtime.connections, sync: runtime.sync)
                 .environment(runtime.dictation)
                 .environment(runtime.readAloud)
                 .environment(runtime.notifier)
+                .environment(runtime.updater)
                 .environment(LumenRequests.shared)
+                // A newer version, offered once by itself; afterwards it waits in Settings › About.
+                .sheet(item: $updater.offer) { update in
+                    UpdateSheet(update: update)
+                        .environment(runtime.updater)
+                        .preferredColorScheme(preferredScheme)
+                        .tint(LumenPalette.accent)
+                }
                 .preferredColorScheme(preferredScheme)
                 .tint(LumenPalette.accent)
                 .task { await runtime.start() }
+                .task { await runtime.updater.start() }
                 .onChange(of: runtime.auth.currentUser?.id) { _, _ in runtime.accountChanged() }
-                .onChange(of: scenePhase) { _, phase in if phase == .active { runtime.sync.retry() } }
+                .onChange(of: scenePhase) { _, phase in
+                    guard phase == .active else { return }
+                    runtime.sync.retry()
+                    Task { await runtime.updater.checkIfDue(offering: true) }
+                }
                 .onOpenURL(perform: open)
         }
     }

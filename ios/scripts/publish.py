@@ -26,6 +26,22 @@ def privacy_permissions(ipa):
             if key.startswith('NS') and key.endswith('UsageDescription') and isinstance(value, str)}
 
 
+def feed_version(manifest, release, asset, release_notes):
+    """The feed's entry for this release. Its SHA-256 lets Lumen check an update it installs itself (inside
+    LiveContainer) before replacing anything; SideStore ignores the extra key. The notes follow the summary, so
+    SideStore's and Lumen's What's New show them too."""
+    description = release_notes['description']
+    if release_notes.get('notes'):
+        description += '\n\n' + '\n'.join('• ' + note for note in release_notes['notes'])
+    return {
+        'version': manifest['version'], 'date': release['published_at'][:10],
+        'downloadURL': asset['browser_download_url'], 'size': asset['size'],
+        'sha256': manifest['sha256'],
+        'minOSVersion': manifest['minimumOSVersion'],
+        'localizedDescription': description,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--artifacts', type=Path, required=True)
@@ -74,12 +90,7 @@ def main():
     source = json.loads(source_path.read_text())
     versions = source.get('apps', [{}])[0].get('versions', []) if source.get('apps') else []
     versions = [v for v in versions if v['version'] != manifest['version']]
-    versions.append({
-        'version': manifest['version'], 'date': release['published_at'][:10],
-        'downloadURL': asset['browser_download_url'], 'size': asset['size'],
-        'minOSVersion': manifest['minimumOSVersion'],
-        'localizedDescription': release_notes['description'],
-    })
+    versions.append(feed_version(manifest, release, asset, release_notes))
     versions.sort(key=lambda v: tuple(int(p) for p in v['version'].split('.')), reverse=True)
     source['apps'] = [{
         'name': 'Lumen', 'bundleIdentifier': manifest['bundleIdentifier'], 'developerName': 'Lumen',

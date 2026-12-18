@@ -10,6 +10,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("lumen.appearance") private var appearance = "system"
     @AppStorage(ReplyNotifier.enabledKey) private var replyNotifications = true
+    @Environment(AppUpdater.self) private var updater
+    @State private var shownUpdate: AppUpdate?
     var openConversation: (Conversation) -> Void
 
     var body: some View {
@@ -87,8 +89,11 @@ struct SettingsView: View {
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                     LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
+                    if updater.enabled { UpdateRow { shownUpdate = $0 } }
                 }
             }
+            .task { await updater.checkIfDue(offering: false) }
+            .sheet(item: $shownUpdate) { UpdateSheet(update: $0) }
             .scrollContentBackground(.hidden)
             .background(LumenPalette.canvas)
             .navigationTitle("Settings")

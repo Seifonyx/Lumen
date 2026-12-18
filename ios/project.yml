@@ -11,7 +11,7 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: '26.0'
     CODE_SIGNING_ALLOWED: NO
     TARGETED_DEVICE_FAMILY: '1'
-    MARKETING_VERSION: '0.6.2'
+    MARKETING_VERSION: '0.6.3'
     CURRENT_PROJECT_VERSION: '1'
     OTHER_LDFLAGS: '$(inherited) -ObjC'
 packages:
@@ -23,6 +23,10 @@ packages:
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
     exactVersion: 10.1.0
+  # Unpacks an update's IPA inside LiveContainer (AppUpdater).
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation
+    exactVersion: 0.9.20
 targets:
   Lumen:
     type: application
@@ -39,6 +43,7 @@ targets:
         product: FirebaseFirestore
       - package: GoogleSignIn
         product: GoogleSignIn
+      - package: ZIPFoundation
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.seifonyx.lumen

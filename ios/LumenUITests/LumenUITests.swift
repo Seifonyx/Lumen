@@ -884,6 +884,66 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 20))
     }
 
+    func testAnUpdateIsOfferedOnceAndInstallsInPlace() throws {
+        // A newer version is offered by itself once, with What's New for every version since the one in use; Not Now
+        // leaves it in Settings › About. Update there downloads it, checks its checksum, unpacks it and puts it in
+        // place of a stand-in LiveContainer app folder, with LiveContainer's record carried over (checked inside the
+        // app), then hands over to LiveContainer's list, which signs it on a real iPhone.
+        executionTimeAllowance = 300
+        launchCleanChat(["--lumen-update-test"])
+        defer { app.terminate() }
+        func containing(_ text: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        }
+        func aboutRow(_ identifier: String) -> XCUIElement {
+            let row = app.buttons[identifier]
+            for _ in 0..<5 where !row.isHittable { app.swipeUp() }
+            return row
+        }
+        // This launch only looked (the test chose no offer), and Settings shows what it found.
+        settings()
+        XCTAssertTrue(aboutRow("updateAvailable").waitForExistence(timeout: 20), "Settings › About shows the newer version")
+        XCTAssertTrue(containing("Update to Lumen 99.0.0").exists)
+        app.buttons["Done"].tap()
+
+        // Offered by itself when Lumen opens, once.
+        app.launchArguments.append("--lumen-update-offer")
+        app.launch()
+        XCTAssertTrue(app.buttons["installUpdate"].waitForExistence(timeout: 20), "The new version is offered when Lumen opens")
+        XCTAssertTrue(containing("Lumen 99.0.0").exists)
+        XCTAssertTrue(containing("What's New").exists)
+        XCTAssertTrue(containing("FIXTURE_UPDATE_NOTE").exists, "The release's notes are shown")
+        XCTAssertTrue(containing("Version 98.0.0").exists, "Every version since the one in use")
+        capture("update-offer-light")
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription]) { issue in
+            guard let element = issue.element else { return true }
+            if element.elementType == .keyboard || element.elementType == .statusBar { return true }
+            print("Accessibility issue on the update sheet: \(issue.compactDescription) — \(element.debugDescription.prefix(200))")
+            return false
+        }
+        app.buttons["updateLater"].tap()
+        XCTAssertTrue(app.buttons["installUpdate"].waitForNonExistence(timeout: 5))
+        app.launch()
+        XCTAssertTrue(app.buttons["openSidebar"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["installUpdate"].waitForExistence(timeout: 5), "After Not Now it isn't offered again")
+
+        // In Dark, from Settings › About: the update installs in place.
+        appearance("Dark")
+        settings()
+        aboutRow("updateAvailable").tap()
+        let install = app.buttons["installUpdate"]
+        XCTAssertTrue(install.waitForExistence(timeout: 5))
+        capture("update-offer-dark")
+        install.tap()
+        let finish = app.buttons["finishUpdate"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 30), "Downloaded, checked and put in place")
+        XCTAssertTrue(containing("is in place").exists)
+        XCTAssertFalse(containing("QA:").exists, "The stand-in app folder holds the new version and LiveContainer's record")
+        capture("update-installed-dark")
+        finish.tap()
+        XCTAssertTrue(containing("Handed to LiveContainer.").waitForExistence(timeout: 5))
+    }
+
     func testRejectedProviderKeyShowsErrorAndKeepsTheDraft() {
         // Room for a simulator that stalls on an animation (it waits up to a minute before carrying on).
         executionTimeAllowance = 240

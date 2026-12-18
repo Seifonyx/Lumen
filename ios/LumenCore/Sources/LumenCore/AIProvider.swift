@@ -8,13 +8,36 @@ public struct AIModel: Identifiable, Codable, Sendable, Equatable, Hashable {
     public let name: String
     public let providerId: String
     public let description: String
+    /// What the provider's model list says, when it says it. Unknown values are inferred from the name.
+    public var contextWindow: Int?
+    public var vision: Bool?
+    public var thinking: Bool?
+    public var search: Bool?
+    public var preview: Bool?
+    /// The model's own API base, for providers whose endpoint depends on the account (Cloudflare, Alibaba).
+    public var endpoint: String?
+    /// Release time from the provider's list (seconds), newest first within a provider.
+    public var created: Int?
 
-    public init(id: String, name: String, providerId: String, description: String = "") {
+    public init(id: String, name: String, providerId: String, description: String = "", contextWindow: Int? = nil,
+                vision: Bool? = nil, thinking: Bool? = nil, search: Bool? = nil, preview: Bool? = nil,
+                endpoint: String? = nil, created: Int? = nil) {
         self.id = id
         self.name = name
         self.providerId = providerId
         self.description = description
+        self.contextWindow = contextWindow
+        self.vision = vision
+        self.thinking = thinking
+        self.search = search
+        self.preview = preview
+        self.endpoint = endpoint
+        self.created = created
     }
+
+    /// One key per model across providers ("groq:llama-3.3-70b-versatile"), for health and favourites.
+    public var key: String { providerId + ":" + id }
+    public var provider: AIProviderID? { AIProviderID(rawValue: providerId) }
 
     public static let defaults: [AIModel] = [
         AIModel(id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", providerId: "gemini", description: "Fast, intelligent, multimodal"),
@@ -25,27 +48,57 @@ public struct AIModel: Identifiable, Codable, Sendable, Equatable, Hashable {
     ]
 }
 
+/// A piece of a reply: the answer itself, or a thinking model's reasoning before it.
+public enum ReplyChunk: Sendable, Equatable {
+    case text(String)
+    case reasoning(String)
+}
+
 public protocol AIStreamingClient: Sendable {
-    func stream(
-        messages: [ChatMessage],
-        model: AIModel,
-        apiKey: String
-    ) async throws -> AsyncThrowingStream<String, Error>
+    func stream(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<String, Error>
+    /// The reply with any reasoning kept apart. Clients that only stream text get this for free.
+    func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<ReplyChunk, Error>
+    /// Opens connections to these models' servers ahead of a message, so the reply starts sooner. Optional.
+    func warm(_ models: [AIModel])
+}
+
+public extension AIStreamingClient {
+    func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<ReplyChunk, Error> {
+        let text = try await stream(messages: messages, model: model, apiKey: apiKey)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await piece in text { continuation.yield(.text(piece)) }
+                    continuation.finish()
+                } catch { continuation.finish(throwing: error) }
+            }
+            continuation.onTermination = { @Sendable _ in task.cancel() }
+        }
+    }
+    func warm(_ models: [AIModel]) {}
 }
 
 public enum ProviderRequestError: Error, LocalizedError, Sendable {
     case unsupportedProvider(String), invalidResponse, emptyResponse, responseTooLarge
     case http(Int, String)
+    case missingSetup(String)
+    /// Didn't start answering within its limit, or stopped partway.
+    case noAnswer(String), stalled(String)
     public var errorDescription: String? {
         switch self {
         case .unsupportedProvider: "This provider is not available in this version."
         case .invalidResponse: "The provider returned an unreadable response. Try again."
         case .emptyResponse: "The provider returned no reply. Try another model."
         case .responseTooLarge: "The provider response exceeded the supported size."
+        case .missingSetup(let provider): "\(provider) needs more setup. Open it in Settings › Router."
+        case .noAnswer(let provider): "\(provider) didn't start answering in time."
+        case .stalled(let provider): "\(provider) stopped sending the reply. Try again."
         case .http(let code, let provider):
             switch code {
             case 401, 403: "\(provider) didn't accept this API key. Check that it's complete and still active."
-            case 404: "This model is no longer available. Choose another model."
+            case 402: "\(provider) says the account is out of credit."
+            case 404, 410: "This model is no longer available. Choose another model."
+            case 408, 504: "\(provider) took too long to answer. Try again."
             case 429: "\(provider)'s usage limit was reached. Try again later."
             case 500...599: "\(provider) is temporarily unavailable. Try again later."
             default: "\(provider) could not complete the request (\(code))."
@@ -54,35 +107,56 @@ public enum ProviderRequestError: Error, LocalizedError, Sendable {
     }
 }
 
+/// Streams replies from every provider. One long-lived connection pool serves all requests, so a second message
+/// to the same provider skips the connection and encryption setup, and `warm` can open it before you send.
 public struct OpenAICompatibleStreamingClient: AIStreamingClient {
     private let baseURL: URL?
-    private let configuration: URLSessionConfiguration
+    private let pool: StreamingPool
 
     public init(baseURL: URL? = nil, urlSession: URLSession = .shared) {
         self.baseURL = baseURL
-        self.configuration = urlSession.configuration
+        let configuration = urlSession.configuration.copy() as! URLSessionConfiguration
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 600
+        configuration.httpMaximumConnectionsPerHost = 6
+        pool = StreamingPool(configuration: configuration)
     }
 
     public func stream(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<String, Error> {
-        let provider = model.providerId
-        let defaultURL: String
-        switch provider {
-        case "openai": defaultURL = "https://api.openai.com/v1"
-        case "groq": defaultURL = "https://api.groq.com/openai/v1"
-        case "gemini": defaultURL = "https://generativelanguage.googleapis.com/v1beta"
-        case "anthropic": defaultURL = "https://api.anthropic.com/v1"
-        default: throw ProviderRequestError.unsupportedProvider(provider)
+        let chunks = try await streamChunks(messages: messages, model: model, apiKey: apiKey)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await chunk in chunks { if case .text(let text) = chunk { continuation.yield(text) } }
+                    continuation.finish()
+                } catch { continuation.finish(throwing: error) }
+            }
+            continuation.onTermination = { @Sendable _ in task.cancel() }
         }
-        let base = baseURL ?? URL(string: defaultURL)!
+    }
+
+    func apiBase(for model: AIModel) throws -> URL {
+        if let baseURL { return baseURL }
+        guard let provider = model.provider else { throw ProviderRequestError.unsupportedProvider(model.providerId) }
+        if let endpoint = model.endpoint, let url = URL(string: endpoint) { return url }
+        if provider == .cloudflare { throw ProviderRequestError.missingSetup(provider.name) }
+        return URL(string: provider.base)!
+    }
+
+    public func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<ReplyChunk, Error> {
+        guard let provider = model.provider else { throw ProviderRequestError.unsupportedProvider(model.providerId) }
+        let base = try apiBase(for: model)
         var endpoint: URL
-        switch provider {
-        case "gemini":
+        switch provider.wire {
+        case .gemini:
             endpoint = base.appendingPathComponent("models").appendingPathComponent(model.id + ":streamGenerateContent")
             var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
             parts.queryItems = [URLQueryItem(name: "alt", value: "sse")]
             endpoint = parts.url!
-        case "anthropic": endpoint = base.appendingPathComponent("messages")
-        default: endpoint = base.appendingPathComponent("chat/completions")
+        case .anthropic: endpoint = base.appendingPathComponent("messages")
+        case .openAI: endpoint = base.appendingPathComponent("chat/completions")
         }
         let body = try ProviderInput.body(messages: messages, model: model)
         var request = URLRequest(url: endpoint)
@@ -90,46 +164,74 @@ public struct OpenAICompatibleStreamingClient: AIStreamingClient {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        switch provider {
-        case "gemini": request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
-        case "anthropic":
+        switch provider.wire {
+        case .gemini: request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        case .anthropic:
             request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        default: request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        case .openAI: request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
+        if provider == .openrouter {
+            request.setValue("https://lumen-chat.web.app", forHTTPHeaderField: "HTTP-Referer")
+            request.setValue("Lumen", forHTTPHeaderField: "X-Title")
         }
         let finalRequest = request
-        let configuration = configuration.copy() as! URLSessionConfiguration
-        configuration.httpShouldSetCookies = false
-        configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 45
-        configuration.timeoutIntervalForResource = 600
+        let pool = self.pool
         return AsyncThrowingStream { continuation in
-            let delegate = ProviderStreamDelegate(provider: provider, continuation: continuation)
-            let queue = OperationQueue()
-            queue.maxConcurrentOperationCount = 1
-            let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: queue)
-            let task = session.dataTask(with: finalRequest)
-            continuation.onTermination = { @Sendable _ in
-                task.cancel()
-                session.invalidateAndCancel()
-            }
-            task.resume()
+            let handler = ProviderStreamHandler(provider: provider, continuation: continuation)
+            let task = pool.start(finalRequest, handler: handler)
+            continuation.onTermination = { @Sendable _ in task.cancel() }
         }
+    }
+
+    public func warm(_ models: [AIModel]) {
+        guard baseURL == nil else { return }
+        let hosts = models.compactMap { model -> URL? in
+            guard let base = try? apiBase(for: model), let host = base.host, let scheme = base.scheme else { return nil }
+            return URL(string: scheme + "://" + host + "/")
+        }
+        for host in Array(Set(hosts)).prefix(3) { pool.warm(host) }
     }
 }
 
-private final class ProviderStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private let provider: String
-    private let continuation: AsyncThrowingStream<String, Error>.Continuation
-    private var decoder = SSEDecoder()
-    private var status = 0
-    private var deliveredText = false
-    private var finished = false
+/// One URLSession for every reply; each task's events go to that task's handler.
+final class StreamingPool: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var handlers: [Int: ProviderStreamHandler] = [:]
+    private var warmed: [String: Date] = [:]
+    private var session: URLSession!
 
-    init(provider: String, continuation: AsyncThrowingStream<String, Error>.Continuation) {
-        self.provider = provider
-        self.continuation = continuation
+    init(configuration: URLSessionConfiguration) {
+        super.init()
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     }
+    deinit { session.invalidateAndCancel() }
+
+    func start(_ request: URLRequest, handler: ProviderStreamHandler) -> URLSessionDataTask {
+        let task = session.dataTask(with: request)
+        lock.withLock { handlers[task.taskIdentifier] = handler }
+        task.resume()
+        return task
+    }
+
+    /// A bare request to the host's root, without a key: its only purpose is the open connection it leaves behind.
+    func warm(_ host: URL) {
+        let now = Date()
+        let due = lock.withLock { () -> Bool in
+            if let last = warmed[host.absoluteString], now.timeIntervalSince(last) < 45 { return false }
+            warmed[host.absoluteString] = now
+            return true
+        }
+        guard due else { return }
+        var request = URLRequest(url: host)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 10
+        session.dataTask(with: request).resume()
+    }
+
+    private func handler(_ task: URLSessionTask) -> ProviderStreamHandler? { lock.withLock { handlers[task.taskIdentifier] } }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
@@ -138,25 +240,54 @@ private final class ProviderStreamDelegate: NSObject, URLSessionDataDelegate, @u
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
-        status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if !(200...299).contains(status) {
-            finish(ProviderRequestError.http(status, provider))
-            completionHandler(.cancel)
-        } else { completionHandler(.allow) }
+        // A warm-up request has no handler: let it finish normally, so its connection stays open for reuse.
+        guard let handler = handler(dataTask) else { completionHandler(.allow); return }
+        completionHandler(handler.receive(response) ? .allow : .cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard !finished else { return }
-        do { try consume(decoder.append(data)) }
-        catch { finish(error) }
+        handler(dataTask)?.receive(data)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        let handler = lock.withLock { handlers.removeValue(forKey: task.taskIdentifier) }
+        handler?.complete(error)
+    }
+}
+
+/// Reads one provider's event stream into reply chunks. Called only on the pool's serial delegate queue.
+final class ProviderStreamHandler: @unchecked Sendable {
+    private let provider: AIProviderID
+    private let continuation: AsyncThrowingStream<ReplyChunk, Error>.Continuation
+    private var decoder = SSEDecoder()
+    private var delivered = false
+    private var finished = false
+    private var thinkTags = ThinkTagSplitter()
+
+    init(provider: AIProviderID, continuation: AsyncThrowingStream<ReplyChunk, Error>.Continuation) {
+        self.provider = provider
+        self.continuation = continuation
+    }
+
+    func receive(_ response: URLResponse) -> Bool {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if (200...299).contains(status) { return true }
+        finish(ProviderRequestError.http(status, provider.name))
+        return false
+    }
+
+    func receive(_ data: Data) {
+        guard !finished else { return }
+        do { try consume(decoder.append(data)) } catch { finish(error) }
+    }
+
+    func complete(_ error: (any Error)?) {
         guard !finished else { return }
         if let error { finish(error); return }
         do {
             try consume(decoder.finish())
-            if !finished { finish(deliveredText ? nil : ProviderRequestError.emptyResponse) }
+            emit(thinkTags.flush())
+            if !finished { finish(delivered ? nil : ProviderRequestError.emptyResponse) }
         } catch { finish(error) }
     }
 
@@ -164,37 +295,106 @@ private final class ProviderStreamDelegate: NSObject, URLSessionDataDelegate, @u
         for event in events where !finished {
             if event.data.isEmpty { continue }
             if event.data == "[DONE]" || event.name == "message_stop" {
-                finish(deliveredText ? nil : ProviderRequestError.emptyResponse)
+                emit(thinkTags.flush())
+                finish(delivered ? nil : ProviderRequestError.emptyResponse)
                 return
             }
             guard let bytes = event.data.data(using: .utf8),
                   let json = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
                 throw ProviderRequestError.invalidResponse
             }
-            if json["error"] != nil || event.name == "error" { throw ProviderRequestError.invalidResponse }
-            let text: String?
-            switch provider {
-            case "gemini":
+            if let failure = json["error"] {
+                // OpenRouter and others report a limit or outage inside the stream: keep its status, never its text.
+                let code = ((failure as? [String: Any])?["code"] as? Int) ?? ((failure as? [String: Any])?["status"] as? Int)
+                throw code.map { ProviderRequestError.http($0, provider.name) } ?? ProviderRequestError.invalidResponse
+            }
+            if event.name == "error" { throw ProviderRequestError.invalidResponse }
+            switch provider.wire {
+            case .gemini:
                 let candidates = json["candidates"] as? [[String: Any]]
                 let content = candidates?.first?["content"] as? [String: Any]
-                let parts = content?["parts"] as? [[String: Any]]
-                text = parts?.filter { $0["thought"] as? Bool != true }.compactMap { $0["text"] as? String }.joined()
-            case "anthropic": text = (json["delta"] as? [String: Any])?["text"] as? String
-            default:
-                let first = (json["choices"] as? [[String: Any]])?.first
-                text = (first?["delta"] as? [String: Any])?["content"] as? String
+                for part in content?["parts"] as? [[String: Any]] ?? [] {
+                    guard let text = part["text"] as? String, !text.isEmpty else { continue }
+                    emit([part["thought"] as? Bool == true ? .reasoning(text) : .text(text)])
+                }
+            case .anthropic:
+                let delta = json["delta"] as? [String: Any]
+                if let text = delta?["text"] as? String { emit([.text(text)]) }
+                else if let thinking = delta?["thinking"] as? String { emit([.reasoning(thinking)]) }
+            case .openAI:
+                let delta = ((json["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any]) ?? [:]
+                if let reasoning = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String), !reasoning.isEmpty {
+                    emit([.reasoning(reasoning)])
+                }
+                if let text = delta["content"] as? String, !text.isEmpty { emit(thinkTags.split(text)) }
             }
-            if let text, !text.isEmpty {
-                deliveredText = true
-                continuation.yield(text)
+        }
+    }
+
+    private func emit(_ chunks: [ReplyChunk]) {
+        for chunk in chunks where !finished {
+            switch chunk {
+            case .text(let text), .reasoning(let text): if text.isEmpty { continue }
             }
+            delivered = true
+            continuation.yield(chunk)
         }
     }
 
     private func finish(_ error: (any Error)?) {
         guard !finished else { return }
         finished = true
-        if let error { continuation.finish(throwing: error) }
-        else { continuation.finish() }
+        if let error { continuation.finish(throwing: error) } else { continuation.finish() }
+    }
+}
+
+/// Some open models (DeepSeek R1 distills, Qwen) put their reasoning inline as `<think>…</think>` before the
+/// answer. This moves it to the reasoning side, across chunk boundaries.
+struct ThinkTagSplitter {
+    private enum State { case start, thinking, answering }
+    private var state = State.start
+    private var pending = ""
+
+    mutating func split(_ text: String) -> [ReplyChunk] {
+        switch state {
+        case .answering: return [.text(text)]
+        case .start:
+            pending += text
+            let trimmed = pending.drop { $0.isWhitespace }
+            if trimmed.isEmpty { return [] }
+            if "<think>".hasPrefix(trimmed) { return [] }
+            if trimmed.hasPrefix("<think>") {
+                state = .thinking
+                let rest = String(trimmed.dropFirst("<think>".count))
+                pending = ""
+                return split(rest)
+            }
+            state = .answering
+            defer { pending = "" }
+            return [.text(pending)]
+        case .thinking:
+            pending += text
+            if let close = pending.range(of: "</think>") {
+                let thought = String(pending[..<close.lowerBound])
+                var answer = String(pending[close.upperBound...])
+                state = .answering
+                pending = ""
+                answer = String(answer.drop { $0 == "\n" })
+                return [.reasoning(thought), .text(answer)]
+            }
+            // Hold back what might be the start of the closing tag.
+            let keep = min(pending.count, "</think>".count - 1)
+            let ready = String(pending.dropLast(keep))
+            pending = String(pending.suffix(keep))
+            return [.reasoning(ready)]
+        }
+    }
+
+    mutating func flush() -> [ReplyChunk] {
+        defer { pending = "" }
+        switch state {
+        case .thinking: return [.reasoning(pending)]
+        default: return pending.isEmpty ? [] : [.text(pending)]
+        }
     }
 }

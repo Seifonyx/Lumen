@@ -39,6 +39,9 @@ struct MessageRow: View {
                     Label(name, systemImage: "doc").font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            if !isUser, let thinking = message.thinking, !thinking.isEmpty {
+                ThinkingSection(text: thinking, active: message.status == .streaming && message.content.isEmpty)
+            }
             if isUser {
                 if !message.content.isEmpty {
                     HStack(spacing: 0) {
@@ -53,12 +56,14 @@ struct MessageRow: View {
                     }
                 }
             } else if message.content.isEmpty && message.status == .streaming {
-                Image(systemName: "circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(LumenPalette.ink)
-                    .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
-                    .frame(minHeight: 28)
-                    .accessibilityLabel("Writing a reply")
+                if message.thinking?.isEmpty != false {
+                    Image(systemName: "circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(LumenPalette.ink)
+                        .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
+                        .frame(minHeight: 28)
+                        .accessibilityLabel("Writing a reply")
+                }
             } else {
                 // A reply's memory lines are hidden even while they are being written.
                 MessageContent(text: message.status == .streaming ? MemoryRules.hidingLines(message.content) : message.content)
@@ -179,6 +184,53 @@ struct EditMessageSheet: View {
                         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("sendEditedPrompt")
                 }
+            }
+        }
+    }
+}
+
+/// A thinking model's reasoning: "Thinking…" with its latest lines while it works, then a collapsed
+/// "Thought process" you can open.
+struct ThinkingSection: View {
+    let text: String
+    let active: Bool
+    @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "lightbulb")
+                        .symbolEffect(.pulse, options: .repeating, isActive: active && !reduceMotion)
+                        .accessibilityHidden(true)
+                    Text(active ? "Thinking…" : "Thought process")
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(LumenPalette.muted)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(active ? "Thinking" : "Thought process")
+            .accessibilityValue(open ? "Shown" : "Hidden")
+            .accessibilityHint(open ? "Hides the reasoning" : "Shows the reasoning")
+            if open || active {
+                Text(open ? text : String(text.suffix(400)))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(open ? nil : 3)
+                    .truncationMode(.head)
+                    .textSelection(.enabled)
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(LumenPalette.muted.opacity(0.35)).frame(width: 2)
+                    }
             }
         }
     }

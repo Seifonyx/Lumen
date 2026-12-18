@@ -39,6 +39,10 @@ public struct HistoryLoadTicket: Sendable {
     public private(set) var pendingDeletions: Set<String> = []
     public private(set) var pendingMetadata: [String: [ChatMetadataPatch]] = [:]
     @ObservationIgnored public var onChange: (() -> Void)?
+    /// What this iPhone has learned about each model's speed and reliability; Auto reads it and replies teach it.
+    @ObservationIgnored public var health: ModelHealth?
+    /// How long a reply may take to start before Auto moves on, and when it races a backup.
+    @ObservationIgnored public var timings = ReplyTimings()
     @ObservationIgnored private let client: any AIStreamingClient
     @ObservationIgnored private let attachmentStore: any AttachmentStore
     @ObservationIgnored private var volatileAttachments: [String: ChatAttachment] = [:]
@@ -320,7 +324,7 @@ public struct HistoryLoadTicket: Sendable {
     /// Sends a message. With Auto, `route` says why `selectedModel` was chosen and `fallbacks` are tried in order
     /// when the chosen provider fails before replying (a rate limit, an outage, a retired model).
     @discardableResult public func submit(prompt: String, attachmentIDs: [String] = [], apiKey: String,
-                                          fallbacks: [ReplyAttempt] = [], route: String? = nil) -> Task<Void, Never>? {
+                                          fallbacks: [ReplyAttempt] = [], route: String? = nil, pace: ReplyPace = .normal) -> Task<Void, Never>? {
         guard !isStreaming else { return nil }
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachmentIDs.isEmpty else { return nil }
@@ -372,7 +376,7 @@ public struct HistoryLoadTicket: Sendable {
             return nil
         }
         errorMessage = nil
-        return startReply(model: model, apiKey: apiKey, replyID: reply.id, context: context, fallbacks: fallbacks)
+        return startReply(model: model, apiKey: apiKey, replyID: reply.id, context: context, fallbacks: fallbacks, pace: pace)
     }
 
     /// The user's custom instructions, the project's instructions and the memory section, in the web's order.
@@ -459,7 +463,7 @@ public struct HistoryLoadTicket: Sendable {
     }
 
     private func startReply(model: AIModel, apiKey: String, replyID: String, context: ReplyContext,
-                            fallbacks: [ReplyAttempt] = []) -> Task<Void, Never> {
+                            fallbacks: [ReplyAttempt] = [], pace: ReplyPace = .normal) -> Task<Void, Never> {
         let chatID = currentConversation.id
         let account = accountID
         contextOmittedMessageCount = context.omittedMessages
@@ -467,40 +471,15 @@ public struct HistoryLoadTicket: Sendable {
         let ticket = UUID()
         generation = ticket
         isStreaming = true
+        let attempts = [ReplyAttempt(model: model, apiKey: apiKey)] + fallbacks
         streamingTask = Task { [weak self] in
             guard let self else { return }
-            var checkpoint = Date.distantPast
-            var replyBytes = 0
-            let attempts = [ReplyAttempt(model: model, apiKey: apiKey)] + fallbacks
-            var attempt = 0
-            do {
-                var opened: AsyncThrowingStream<String, Error>?
-                while opened == nil {
-                    do {
-                        opened = try await client.stream(messages: context.messages, model: attempts[attempt].model, apiKey: attempts[attempt].apiKey)
-                    } catch where attempt + 1 < attempts.count && ReplyAttempt.isWorthRetrying(error) {
-                        // The provider failed before replying: Auto moves to the next model it chose.
-                        attempt += 1
-                        guard owns(ticket, chatID: chatID, account: account),
-                              let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
-                        currentConversation.messages[i].modelID = attempts[attempt].model.id
-                        currentConversation.messages[i].route = "the first choice was unavailable"
-                    }
-                }
-                guard let stream = opened else { return }
-                for try await token in stream {
-                    guard owns(ticket, chatID: chatID, account: account),
-                          let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
-                    replyBytes += token.utf8.count
-                    guard replyBytes <= 240_000 else { throw ProviderRequestError.responseTooLarge }
-                    currentConversation.messages[i].content += token
-                    if Date().timeIntervalSince(checkpoint) >= 0.5 {
-                        _ = saveCurrent()
-                        checkpoint = Date()
-                    }
-                }
-                guard owns(ticket, chatID: chatID, account: account),
-                      let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
+            let outcome = await race(attempts, messages: context.messages, replyID: replyID, pace: pace,
+                                     ticket: ticket, chatID: chatID, account: account)
+            guard let outcome, owns(ticket, chatID: chatID, account: account),
+                  let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
+            switch outcome {
+            case .success:
                 currentConversation.messages[i].status = .completed
                 // The reply's hidden memory lines become saved memories, as on the web.
                 if personalization.memory && !isTemporary {
@@ -511,10 +490,7 @@ public struct HistoryLoadTicket: Sendable {
                         onMemoryOperations?(operations, chatID, currentConversation.projectId)
                     }
                 }
-            } catch {
-                guard owns(ticket, chatID: chatID, account: account),
-                      let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
-                let message = error.localizedDescription
+            case .failure(let message):
                 currentConversation.messages[i].status = .error(message)
                 errorMessage = message
             }
@@ -534,6 +510,216 @@ public struct HistoryLoadTicket: Sendable {
         }
         return streamingTask!
     }
+
+    private enum RaceOutcome { case success, failure(String) }
+    private enum RaceEvent: Sendable { case chunk(Int, ReplyChunk), done(Int), failed(Int, any Error), tick }
+    private struct RunningAttempt {
+        let attempt: ReplyAttempt
+        let task: Task<Void, Never>
+        let started: ContinuousClock.Instant
+        let deadline: ContinuousClock.Instant
+        var hedgeAt: ContinuousClock.Instant?
+    }
+
+    /// Runs the reply. With Auto's backups, the first model to say anything wins:
+    /// - a model that fails before answering (a limit, an outage, a refused key, a retired model, the network) is
+    ///   dropped at once and the next one starts, skipping every model of a provider that refused the key;
+    /// - a model that hasn't started by the time it usually would gets a free backup from another provider raced
+    ///   against it, and whichever starts first answers while the other is cancelled;
+    /// - a model that doesn't start within its limit (set from how fast it usually is) counts as failed.
+    /// Without backups the chosen model just gets a generous limit. Nil when the reply was stopped or replaced.
+    private func race(_ attempts: [ReplyAttempt], messages: [ChatMessage], replyID: String, pace: ReplyPace,
+                      ticket: UUID, chatID: String, account: String) async -> RaceOutcome? {
+        let clock = ContinuousClock()
+        let start = clock.now
+        let auto = attempts.count > 1
+        let health = self.health
+        let snapshot = health?.snapshot() ?? .empty
+        let timings = self.timings
+        let client = self.client
+        let (events, sink) = AsyncStream<RaceEvent>.makeStream()
+        var queue = attempts[...]
+        var running: [Int: RunningAttempt] = [:]
+        var serial = 0
+        var launched = 0
+        var winner: Int?
+        var failures: [(model: AIModel, error: Error)] = []
+        var deadProviders = Set<String>()
+        var hedged = false
+        var lastProgress = start
+        var checkpoint = Date.distantPast
+        var replyBytes = 0
+        var outcome: RaceOutcome?
+
+        func seconds(_ duration: Duration) -> Double {
+            Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+        }
+        func firstWordLimit(_ model: AIModel) -> Duration {
+            guard auto else { return timings.manualFirstWord }
+            let base = pace == .quick ? timings.quickFirstWord : pace == .heavy ? timings.heavyFirstWord : timings.normalFirstWord
+            var limit = base
+            if let measured = snapshot.measured(model) { limit = min(base, max(timings.shortestFirstWord, .milliseconds(Int((measured * 3 + 2) * 1000)))) }
+            if model.reasonsBeforeAnswering { limit = max(limit, timings.heavyFirstWord) }
+            return limit
+        }
+        func hedgeDelay(_ model: AIModel) -> Duration {
+            let cap = pace == .quick ? timings.quickHedge : pace == .heavy ? timings.heavyHedge : timings.normalHedge
+            let expected = snapshot.expectedFirstToken(model) + (model.reasonsBeforeAnswering ? 4 : 0)
+            return min(cap, max(timings.shortestHedge, .milliseconds(Int((expected * 2.5 + 0.5) * 1000))))
+        }
+        func launch(_ attempt: ReplyAttempt) {
+            serial += 1
+            launched += 1
+            let id = serial
+            let task = Task {
+                do {
+                    let stream = try await client.streamChunks(messages: messages, model: attempt.model, apiKey: attempt.apiKey)
+                    for try await chunk in stream { sink.yield(.chunk(id, chunk)) }
+                    sink.yield(.done(id))
+                } catch { sink.yield(.failed(id, error)) }
+            }
+            let now = clock.now
+            running[id] = RunningAttempt(attempt: attempt, task: task, started: now, deadline: now + firstWordLimit(attempt.model),
+                                         hedgeAt: auto ? now + hedgeDelay(attempt.model) : nil)
+        }
+        // Plain loops, not closures: the release compiler treats closures over these locals as sending them.
+        func usable(_ attempt: ReplyAttempt) -> Bool {
+            if deadProviders.contains(attempt.model.providerId) { return false }
+            for failure in failures where failure.model == attempt.model { return false }
+            return true
+        }
+        func launchNext() -> Bool {
+            while let next = queue.popFirst() {
+                guard launched < timings.maxAttempts else { return false }
+                if usable(next) && !running.values.contains(where: { $0.attempt.model == next.model }) { launch(next); return true }
+            }
+            return false
+        }
+        /// A free backup from a provider not already running, for racing a slow start.
+        func launchHedge() {
+            let busy = Set(running.values.map(\.attempt.model.providerId))
+            guard launched < timings.maxAttempts else { return }
+            var pick: Int?
+            for index in queue.indices {
+                let candidate = queue[index]
+                if usable(candidate) && candidate.model.provider?.freeTier == true && !busy.contains(candidate.model.providerId) { pick = index; break }
+            }
+            guard let index = pick else { return }
+            let attempt = queue.remove(at: index)
+            hedged = true
+            launch(attempt)
+        }
+        func failureMessage() -> String {
+            guard let first = failures.first else { return ProviderRequestError.emptyResponse.localizedDescription }
+            if failures.count == 1 { return first.error.localizedDescription }
+            return "None of the \(failures.count) models Auto tried could answer. \(first.model.name): \(first.error.localizedDescription)"
+        }
+        func failBeforeAnswer(_ id: Int, _ error: Error) {
+            guard let run = running.removeValue(forKey: id) else { return }
+            let kind = ReplyFailure.classify(error)
+            if kind == .cancelled && Task.isCancelled { return }
+            health?.noteFailure(run.attempt.model, kind)
+            failures.append((run.attempt.model, error))
+            if kind.affectsWholeProvider { deadProviders.insert(run.attempt.model.providerId) }
+            for (other, sibling) in running where kind.affectsWholeProvider && sibling.attempt.model.providerId == run.attempt.model.providerId {
+                sibling.task.cancel()
+                running[other] = nil
+            }
+            guard running.isEmpty else { return }
+            guard auto, clock.now - start < timings.noAnswerBudget, launchNext() else { outcome = .failure(failureMessage()); return }
+        }
+        func markSwitched(to model: AIModel, slowStart: Bool) {
+            guard let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
+            currentConversation.messages[i].modelID = model.id
+            if model != attempts[0].model {
+                currentConversation.messages[i].route = slowStart && failures.isEmpty ? "the first choice was slow to start" : "the first choice was unavailable"
+            }
+        }
+
+        _ = launchNext()
+        let ticker = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: timings.tick)
+                sink.yield(.tick)
+            }
+        }
+        defer {
+            ticker.cancel()
+            for run in running.values { run.task.cancel() }
+            sink.finish()
+        }
+        for await event in events {
+            guard owns(ticket, chatID: chatID, account: account),
+                  let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return nil }
+            switch event {
+            case .chunk(let id, let chunk):
+                if winner == nil {
+                    guard let run = running[id] else { break }
+                    winner = id
+                    let waited = seconds(clock.now - run.started)
+                    // Only ordinary messages teach Auto a model's speed: long or heavy ones are slower for every model.
+                    if pace != .heavy { health?.noteFirstToken(run.attempt.model, seconds: waited) }
+                    for (other, loser) in running where other != id { loser.task.cancel() }
+                    running = [id: run]
+                    markSwitched(to: run.attempt.model, slowStart: hedged)
+                }
+                guard id == winner else { break }
+                lastProgress = clock.now
+                switch chunk {
+                case .text(let text):
+                    replyBytes += text.utf8.count
+                    guard replyBytes <= 240_000 else { outcome = .failure(ProviderRequestError.responseTooLarge.localizedDescription); break }
+                    currentConversation.messages[i].content += text
+                case .reasoning(let text):
+                    let thinking = currentConversation.messages[i].thinking ?? ""
+                    if thinking.count < 100_000 { currentConversation.messages[i].thinking = thinking + text }
+                }
+                if Date().timeIntervalSince(checkpoint) >= 0.5 {
+                    _ = saveCurrent()
+                    checkpoint = Date()
+                }
+            case .done(let id):
+                if id == winner {
+                    if let run = running[id] { health?.noteSuccess(run.attempt.model) }
+                    outcome = .success
+                } else if winner == nil, running[id] != nil {
+                    // Finished without a word. With nowhere else to go, an empty reply is still the reply.
+                    if auto { failBeforeAnswer(id, ProviderRequestError.emptyResponse) } else { outcome = .success }
+                }
+            case .failed(let id, let error):
+                if id == winner {
+                    // Thinking but no answer yet: another model can still give one from the start.
+                    if auto && currentConversation.messages[i].content.isEmpty && ReplyFailure.classify(error) != .cancelled {
+                        winner = nil
+                        currentConversation.messages[i].thinking = nil
+                        failBeforeAnswer(id, error)
+                    } else { outcome = .failure(error.localizedDescription) }
+                } else if winner == nil {
+                    failBeforeAnswer(id, error)
+                }
+            case .tick:
+                let now = clock.now
+                if winner == nil {
+                    for (id, run) in running where now >= run.deadline {
+                        run.task.cancel()
+                        failBeforeAnswer(id, ProviderRequestError.noAnswer(run.attempt.model.provider?.name ?? run.attempt.model.providerId))
+                    }
+                    if outcome == nil, !hedged, running.count == 1, let (id, run) = running.first, let at = run.hedgeAt, now >= at {
+                        running[id]?.hedgeAt = nil
+                        launchHedge()
+                    }
+                    if outcome == nil, auto, now - start >= timings.noAnswerBudget { outcome = .failure(failureMessage()) }
+                } else if now - lastProgress >= timings.stall, let run = running.values.first {
+                    outcome = .failure(ProviderRequestError.stalled(run.attempt.model.provider?.name ?? run.attempt.model.providerId).localizedDescription)
+                }
+            }
+            if outcome != nil { break }
+        }
+        return outcome
+    }
+
+    /// Opens connections to these models' servers while you type, so the reply starts sooner.
+    public func warm(_ models: [AIModel]) { client.warm(models) }
 
     public func send(prompt: String, apiKey: String) async { await submit(prompt: prompt, apiKey: apiKey)?.value }
 
@@ -752,13 +938,27 @@ public struct ReplyAttempt: Sendable, Equatable {
     public let apiKey: String
     public init(model: AIModel, apiKey: String) { self.model = model; self.apiKey = apiKey }
 
-    /// Failures another model may not have: limits, outages, a retired model, the network. A refused key or a
-    /// request the provider rejects as invalid would fail the same way again, or is the user's to fix.
-    static func isWorthRetrying(_ error: Error) -> Bool {
-        if let error = error as? ProviderRequestError, case .http(let code, _) = error { return code == 404 || code == 429 || (500...599).contains(code) }
-        if error is URLError { return true }
-        return false
-    }
+}
+
+/// Limits for a reply's start. Tests shorten them.
+public struct ReplyTimings: Sendable {
+    public var quickFirstWord: Duration = .seconds(10)
+    public var normalFirstWord: Duration = .seconds(20)
+    public var heavyFirstWord: Duration = .seconds(40)
+    public var shortestFirstWord: Duration = .seconds(5)
+    /// A model chosen by hand has nothing to fall back to, so it gets longer.
+    public var manualFirstWord: Duration = .seconds(90)
+    public var quickHedge: Duration = .seconds(3)
+    public var normalHedge: Duration = .seconds(6)
+    public var heavyHedge: Duration = .seconds(12)
+    public var shortestHedge: Duration = .milliseconds(1_200)
+    /// Auto gives up when no model has said anything in this long.
+    public var noAnswerBudget: Duration = .seconds(60)
+    /// An answer that stops arriving for this long has stalled.
+    public var stall: Duration = .seconds(45)
+    public var maxAttempts = 6
+    public var tick: Duration = .milliseconds(100)
+    public init() {}
 }
 
 public struct ReplyFinished: Equatable, Sendable {

@@ -30,6 +30,7 @@ import LumenCore
             try? Auth.auth().signOut()
             UserDefaults(suiteName: "lumen.integration")?.removePersistentDomain(forName: "lumen.integration")
             UserDefaults.standard.removeObject(forKey: "lumen.autoModel")
+            UserDefaults.standard.removeObject(forKey: "lumen.favouriteModels")
             UserDefaults.standard.removeObject(forKey: "lumen.replyNotifications")
             UserDefaults.standard.removeObject(forKey: "lumen.askedReplyNotifications")
             try? FileManager.default.removeItem(at: directory())

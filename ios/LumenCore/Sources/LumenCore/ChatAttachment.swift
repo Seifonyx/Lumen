@@ -69,16 +69,3 @@ public struct ChatAttachment: Identifiable, Codable, Sendable, Equatable {
         return (try? attachment.validate(requireContent: false)) != nil ? attachment : nil
     }
 }
-
-public extension AIModel {
-    var supportsImages: Bool {
-        let id = id.lowercased()
-        switch providerId {
-        case "gemini": return id.hasPrefix("gemini-") && !id.contains("embedding") && !id.contains("tts")
-        case "anthropic": return id.hasPrefix("claude-3") || id.hasPrefix("claude-sonnet-4") || id.hasPrefix("claude-opus-4") || id.hasPrefix("claude-haiku-4")
-        case "openai": return id.hasPrefix("gpt-4o") || id.hasPrefix("gpt-4.1") || id.hasPrefix("gpt-5") || id == "o3" || id == "o4-mini"
-        case "groq": return id.contains("llama-4") && (id.contains("scout") || id.contains("maverick"))
-        default: return false
-        }
-    }
-}

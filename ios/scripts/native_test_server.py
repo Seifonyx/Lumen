@@ -206,6 +206,13 @@ class Handler(BaseHTTPRequestHandler):
             # A reply that saves a memory, its hidden line split across tokens as a real stream would.
             tokens = ['Noted', ' for later.', '\n[[reme', 'mber: Likes fixture ', 'tests]]']
         try:
+            if 'THINK_FIXTURE' in prompt:
+                # A thinking model: its reasoning arrives first, apart from the answer.
+                for thought in ['Weighing ', 'the fixture ', 'question.']:
+                    time.sleep(0.25)
+                    event = json.dumps({'choices': [{'delta': {'reasoning_content': thought}}]})
+                    self.wfile.write(('data: ' + event + '\r\n\r\n').encode())
+                    self.wfile.flush()
             for token in tokens:
                 time.sleep(0.25)
                 event = json.dumps({'choices': [{'delta': {'content': token}}]})

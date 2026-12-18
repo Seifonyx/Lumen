@@ -3,6 +3,7 @@ import Foundation
 /// Provider wire formats are kept separate from transport so attachments can be verified without network calls.
 public enum ProviderInput {
     public static func body(messages: [ChatMessage], model: AIModel) throws -> [String: Any] {
+        guard let provider = model.provider else { throw ProviderRequestError.unsupportedProvider(model.providerId) }
         for message in messages {
             for file in message.attachments ?? [] {
                 try file.validate()
@@ -17,17 +18,20 @@ public enum ProviderInput {
             }).joined()
         }
         func images(_ message: ChatMessage) -> [ChatAttachment] { (message.attachments ?? []).filter { $0.kind == .image } }
-        switch model.providerId {
-        case "gemini":
+        switch provider.wire {
+        case .gemini:
             var body: [String: Any] = ["contents": conversation.map { message -> [String: Any] in
                 var parts: [[String: Any]] = [["text": text(message)]]
                 parts += images(message).map { ["inlineData": ["mimeType": $0.mime, "data": $0.data!.base64EncodedString()]] }
                 return ["role": message.role == .assistant ? "model" : "user", "parts": parts]
             }]
             if !system.isEmpty { body["systemInstruction"] = ["parts": [["text": system]]] }
+            // Thinking models send a summary of their reasoning, shown while they think.
+            if model.thinks { body["generationConfig"] = ["thinkingConfig": ["includeThoughts": true]] }
             return body
-        case "anthropic":
-            var body: [String: Any] = ["model": model.id, "stream": true, "max_tokens": 8192,
+        case .anthropic:
+            let older = model.id.range(of: #"claude-3-(?!7)"#, options: .regularExpression) != nil
+            var body: [String: Any] = ["model": model.id, "stream": true, "max_tokens": older ? 4096 : 16000,
                                       "messages": conversation.map { message -> [String: Any] in
                 let photos = images(message)
                 if photos.isEmpty { return ["role": message.role.rawValue, "content": text(message)] }
@@ -37,7 +41,7 @@ public enum ProviderInput {
             }]
             if !system.isEmpty { body["system"] = system }
             return body
-        case "groq", "openai":
+        case .openAI:
             return ["model": model.id, "stream": true, "messages": messages.map { message -> [String: Any] in
                 let photos = images(message)
                 if photos.isEmpty { return ["role": message.role.rawValue, "content": text(message)] }
@@ -45,7 +49,6 @@ public enum ProviderInput {
                 content += photos.map { ["type": "image_url", "image_url": ["url": "data:\($0.mime);base64,\($0.data!.base64EncodedString())"]] }
                 return ["role": message.role.rawValue, "content": content]
             }]
-        default: throw ProviderRequestError.unsupportedProvider(model.providerId)
         }
     }
 }

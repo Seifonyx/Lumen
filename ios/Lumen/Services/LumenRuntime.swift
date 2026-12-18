@@ -23,14 +23,17 @@ import LumenCore
                                 store: FileConversationStore(directory: DebugIntegration.directory(), legacyDefaults: nil),
                                 attachmentStore: FileAttachmentStore(directory: DebugIntegration.directory().appendingPathComponent("Attachments")))
             auth = AuthEngine(client: FirebaseSession(credentialSource: DebugIntegration.credential))
-            connections = ProviderConnections(keyStore: keys, catalog: ProviderCatalog(baseURL: DebugIntegration.providerURL))
+            connections = ProviderConnections(keyStore: keys, catalog: ProviderCatalog(baseURL: DebugIntegration.providerURL),
+                                              cache: FileModelCatalogCache(directory: DebugIntegration.directory().appendingPathComponent("Models")))
+            engine.health = ModelHealth(store: FileModelHealthStore(directory: DebugIntegration.directory()))
         } else {
             let keys = KeychainProviderKeys()
             keys.migrateLegacyKey()
             composer = DraftState()
             engine = ChatEngine()
             auth = AuthEngine(client: FirebaseSession())
-            connections = ProviderConnections(keyStore: keys)
+            connections = ProviderConnections(keyStore: keys, cache: FileModelCatalogCache())
+            engine.health = ModelHealth(store: FileModelHealthStore())
         }
         #else
         let keys = KeychainProviderKeys()
@@ -38,8 +41,10 @@ import LumenCore
         composer = DraftState()
         engine = ChatEngine()
         auth = AuthEngine(client: FirebaseSession())
-        connections = ProviderConnections(keyStore: keys)
+        connections = ProviderConnections(keyStore: keys, cache: FileModelCatalogCache())
+        engine.health = ModelHealth(store: FileModelHealthStore())
         #endif
+        connections.onKeyChanged = { [weak engine] provider in engine?.health?.forgiveProvider(provider) }
         sync = CloudChatSync(engine: engine)
         updater = Self.makeUpdater()
         notifier.attach(to: engine)

@@ -108,24 +108,17 @@ struct ProvidersView: View {
     @Bindable var sync: CloudChatSync
     var body: some View {
         List {
+            let connectedProviders = AIProviderID.allCases.filter { connections.connected.contains($0.rawValue) }
+            if !connectedProviders.isEmpty {
+                Section("Connected") { ForEach(connectedProviders) { providerRow($0) } }
+            }
             Section {
-                ForEach(AIProviderID.allCases) { provider in
-                    NavigationLink { ProviderConnectionView(provider: provider, connections: connections) } label: {
-                        HStack {
-                            Text(provider.name)
-                            Spacer()
-                            if connections.loading.contains(provider.rawValue) { ProgressView() }
-                            else if connections.connected.contains(provider.rawValue) {
-                                Label("Connected", systemImage: "checkmark.circle.fill")
-                                    .font(.caption).foregroundStyle(.green)
-                            } else {
-                                Text("Not connected").font(.caption).foregroundStyle(LumenPalette.muted)
-                            }
-                        }
-                    }.accessibilityIdentifier("provider-" + provider.rawValue)
-                }
-            } footer: {
-                Text("Keys are saved in this iPhone's Keychain. Messages go directly to the provider you choose.")
+                ForEach(AIProviderID.allCases.filter { $0.freeTier && !connections.connected.contains($0.rawValue) }) { providerRow($0) }
+            } header: { Text("Free to start") } footer: { Text("Each has a free plan or free models.") }
+            Section {
+                ForEach(AIProviderID.allCases.filter { !$0.freeTier && !connections.connected.contains($0.rawValue) }) { providerRow($0) }
+            } header: { Text("Paid per use") } footer: {
+                Text("Keys are saved in this iPhone's Keychain. Messages go directly to the provider that answers. Auto only ever starts a backup early on a free provider.")
             }
             if connections.accountID != "device" {
                 Section {
@@ -139,26 +132,59 @@ struct ProvidersView: View {
         .navigationTitle("Router")
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    private func providerRow(_ provider: AIProviderID) -> some View {
+        NavigationLink { ProviderConnectionView(provider: provider, connections: connections) } label: {
+            HStack {
+                Text(provider.name)
+                Spacer()
+                if connections.loading.contains(provider.rawValue) { ProgressView() }
+                else if connections.connected.contains(provider.rawValue) {
+                    let count = connections.models.filter { $0.providerId == provider.rawValue }.count
+                    Label(count == 1 ? "1 model" : "\(count) models", systemImage: "checkmark.circle.fill")
+                        .font(.caption).foregroundStyle(.green)
+                } else if connections.errors[provider.rawValue] != nil {
+                    Label("Needs attention", systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange)
+                } else {
+                    Text("Not connected").font(.caption).foregroundStyle(LumenPalette.muted)
+                }
+            }
+        }.accessibilityIdentifier("provider-" + provider.rawValue)
+    }
 }
 
 private struct ProviderConnectionView: View {
     let provider: AIProviderID
     @Bindable var connections: ProviderConnections
     @State private var key = ""
+    @State private var account = ""
+    @State private var endpoint = ""
     @State private var removeConfirmation = false
     @FocusState private var keyFocused: Bool
     var body: some View {
         Form {
-            Section("API key") {
+            Section {
                 SecureField(provider.name + " API key", text: $key)
                     .textContentType(.password)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .focused($keyFocused)
                     .accessibilityIdentifier("apiKeyField")
+                if provider == .cloudflare {
+                    TextField("Account ID", text: $account)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("providerAccountField")
+                }
+                if provider == .alibaba {
+                    TextField("Endpoint (optional)", text: $endpoint, prompt: Text(AIProviderID.alibaba.base))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                }
                 Button {
                     keyFocused = false
-                    Task { await connections.connect(provider: provider, key: key) }
+                    Task { await connections.connect(provider: provider, key: key, accountID: account, endpoint: endpoint) }
                 } label: {
                     HStack {
                         Text("Connect and refresh models")
@@ -169,6 +195,9 @@ private struct ProviderConnectionView: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("connectProvider")
                 if let error = connections.errors[provider.rawValue] { Text(error).font(.footnote).foregroundStyle(.red) }
+            } header: { Text("API key") } footer: {
+                Link(destination: provider.keyPage) { Label("Get a \(provider.name) key", systemImage: "arrow.up.right.square") }
+                    .font(.footnote)
             }
             if connections.connected.contains(provider.rawValue) {
                 Section {
@@ -181,7 +210,11 @@ private struct ProviderConnectionView: View {
         .background(LumenPalette.canvas)
         .navigationTitle(provider.name)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { key = connections.savedKey(provider: provider) }
+        .onAppear {
+            key = connections.savedKey(provider: provider)
+            account = connections.savedAccountID(provider: provider)
+            endpoint = connections.savedEndpoint(provider: provider)
+        }
         .confirmationDialog("Remove the \(provider.name) key from this iPhone?", isPresented: $removeConfirmation, titleVisibility: .visible) {
             Button("Remove key", role: .destructive) { connections.disconnect(provider: provider); key = "" }
         }

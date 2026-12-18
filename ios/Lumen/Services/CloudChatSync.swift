@@ -178,12 +178,19 @@ import LumenCore
             let fields = snapshot.data() ?? [:]
             let extra = fields["providerConnections"] as? [String: Any] ?? [:]
             var keys: [String: String] = [:]
-            for id in ["groq", "gemini", "openai", "anthropic"] {
+            let access = extra["providerAccess"] as? [String: Any] ?? [:]
+            for provider in AIProviderID.allCases {
+                let id = provider.rawValue
+                // The web turns on per-use providers one by one; a key it keeps switched off isn't used here either.
+                // OpenAI and Anthropic were imported before that switch existed, so they still are.
+                if provider.needsAccountAccess && access[id] as? Bool != true && provider != .openai && provider != .anthropic { continue }
                 let key = fields[id + "Key"] as? String ?? extra[id] as? String ?? ""
                 if !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { keys[id] = key }
             }
+            if let account = extra["cloudflareAccountId"] as? String, !account.isEmpty { keys[ProviderCredential.accountSlot(.cloudflare)] = account }
+            if let endpoint = extra["alibabaBaseUrl"] as? String, !endpoint.isEmpty { keys[ProviderCredential.endpointSlot(.alibaba)] = endpoint }
             #if DEBUG && targetEnvironment(simulator)
-            DebugIntegration.record("cloud-key-read", fields: ["exists": String(snapshot.exists), "count": String(keys.count)])
+            DebugIntegration.record("cloud-key-read", fields: ["exists": String(snapshot.exists), "count": String(keys.keys.filter { !$0.contains(".") }.count)])
             #endif
             receiveKeys?(userID, keys)
         } catch {

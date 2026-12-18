@@ -755,6 +755,18 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(answeredBy.label.hasPrefix("Answered by "), answeredBy.label)
         XCTAssertTrue(answeredBy.label.contains(":"), "Auto's reason must be given: " + answeredBy.label)
         capture("auto-reply")
+        // A thinking model's reasoning shows apart from its answer, collapsed once the answer is in.
+        enterDraft("THINK_FIXTURE what do you think?")
+        app.buttons["sendMessage"].tap()
+        // The reply row's identifier covers its children, so the toggle is found by what VoiceOver reads.
+        let thought = app.buttons["Thought process"].firstMatch
+        XCTAssertTrue(thought.waitForExistence(timeout: 20), "The reasoning must be shown, collapsed once the answer is in")
+        XCTAssertEqual(thought.value as? String, "Hidden")
+        thought.tap()
+        let reasoning = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Weighing the fixture question.'")).firstMatch
+        XCTAssertTrue(reasoning.waitForExistence(timeout: 5), "Opening it shows the reasoning")
+        XCTAssertEqual(thought.value as? String, "Shown")
+        capture("thinking-reply")
         settings()
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 20))
     }

@@ -1,10 +1,9 @@
 {
-  "title": "Widgets and controls · 0.6.2",
-  "description": "Start a chat or talk to Lumen from your Home Screen, Lock Screen, Control Center or Action button.",
+  "title": "Updates inside Lumen · 0.6.3",
+  "description": "Lumen tells you when a new version is out and, in LiveContainer, installs it without a new IPA.",
   "notes": [
-    "Home Screen widget: tap it for a new chat, or tap its microphone to start talking. The medium size has an “Ask anything” box.",
-    "Lock Screen widgets open a new Lumen chat in one tap.",
-    "Control Center: add “New Lumen Chat” or “Talk to Lumen”. You can also put them on the Lock Screen or the Action button.",
-    "Also new in 0.6: voice input, Read aloud, Siri and Shortcuts, and replies that finish (with a notification) after you leave Lumen."
+    "When a new version is out, Lumen shows what's new. Later, find it in Settings › About.",
+    "In LiveContainer, tap Update: Lumen downloads and checks the new version, then opens LiveContainer's list. Open Lumen there to finish. Your chats and settings stay.",
+    "Installed with SideStore? Update hands the new version to SideStore."
   ]
 }

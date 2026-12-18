@@ -11,6 +11,7 @@ import LumenCore
     let dictation = Dictation()
     let readAloud = ReadAloud()
     let notifier = ReplyNotifier()
+    let updater: AppUpdater
     private var activeAccount: String?
 
     init() {
@@ -40,6 +41,7 @@ import LumenCore
         connections = ProviderConnections(keyStore: keys)
         #endif
         sync = CloudChatSync(engine: engine)
+        updater = Self.makeUpdater()
         notifier.attach(to: engine)
         sync.receiveKeys = { [weak connections] uid, keys in
             Task { @MainActor [weak connections] in
@@ -53,6 +55,13 @@ import LumenCore
                 #endif
             }
         }
+    }
+
+    private static func makeUpdater() -> AppUpdater {
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugIntegration.enabled { return AppUpdater.integration() }
+        #endif
+        return AppUpdater()
     }
 
     func start() async {

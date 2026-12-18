@@ -10,6 +10,8 @@ import LumenCore
 @MainActor enum DebugIntegration {
     static var enabled: Bool { ProcessInfo.processInfo.arguments.contains("--lumen-integration") }
     static let providerURL = URL(string: "http://127.0.0.1:18081/v1")!
+    /// The fixture's update feed (scripts/native_test_server.py): a newer version whose IPA it also serves.
+    static let updateFeedURL = URL(string: "http://127.0.0.1:18081/v1/lumen-update/feed.json")!
     static func configure() -> FirebaseClientConfiguration {
         let options = FirebaseOptions(googleAppID: "1:123456789:ios:0123456789abcdef", gcmSenderID: "123456789")
         options.projectID = "demo-lumen-native"

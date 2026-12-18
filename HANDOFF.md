@@ -1,6 +1,6 @@
 # Lumen handoff
 
-Updated 2026-11-25. Supersedes every earlier checkpoint in this file.
+Updated 2026-12-18. Supersedes every earlier checkpoint in this file.
 
 ## What Lumen is
 
@@ -10,6 +10,26 @@ Lumen is the owner's private AI workspace.
 - **Native iPhone app:** SwiftUI, iOS 26+, in `ios/`. Bundle `io.github.seifonyx.lumen`. Unsigned IPA installed by the owner through **SideStore**. This is where active work happens.
 
 Both share the same Google/Firebase account and Firestore data. The native app writes chats in the web's schema, keeping web-only fields.
+
+## In progress: 0.6.3, updates inside Lumen
+
+- **Branch `native/self-update`.** The owner wants to run Lumen in **LiveContainer** and update it without reinstalling the IPA. They approved the new network address (Lumen reads its own feed on `raw.githubusercontent.com`).
+- **Modelled on Vesper's updater** (`D:/Development/Projects/Vesper/tweak/Sources/App/About/Update.m`), but Lumen replaces its whole app folder, not one dylib.
+- **How it works:**
+  - At launch, at most every 6 h, Lumen reads `ios/sidestore-source.json`. A newer version is offered once in a sheet with What's New; afterwards it waits in Settings › About.
+  - **In LiveContainer:** Update downloads the IPA and checks its `sha256`, which `publish.py` now writes into the feed. It unpacks it with ZIPFoundation 0.9.20 and swaps Lumen's app folder, carrying `LCAppInfo.plist` minus `LCPatchRevision`. It then opens LiveContainer's list through `LCSharedUtils launchToGuestAppWithURL: livecontainer://livecontainer-launch?bundle-name=ui`.
+  - Opening Lumen from that list re-patches and signs it, because LiveContainer's `patchExecAndSignIfNeed` runs whenever the marker is missing. Data stays.
+  - LiveContainer's own `livecontainer://install` link shows "restart to install" when opened from inside a guest app, so Lumen can't use it.
+  - **With SideStore:** Update opens `sidestore://install?url=<ipa>`.
+- **Code:**
+  - `LumenCore/Sources/LumenCore/AppUpdate.swift`, with tests in `AppUpdateTests.swift`.
+  - `Lumen/Services/AppUpdater.swift` and `Lumen/Views/UpdateSheet.swift`, plus the Settings row.
+  - Fixture feed and IPA in `scripts/native_test_server.py`.
+  - UI test `testAnUpdateIsOfferedOnceAndInstallsInPlace` (sync shard), which installs over a stand-in LiveContainer folder.
+  - `tests/test_self_update.py`.
+- **Checks so far:** Python tests pass locally, except the known Windows-only packaging test. Swift has not been compiled locally (no toolchain on this PC); CI is the first compile.
+- **Unverified until the owner tries it on the phone:** the real LiveContainer hand-off and re-sign, and the SideStore deep link. The first in-place update possible is 0.6.3 → the next version, because older feed entries have no checksum. The owner installs 0.6.3 into LiveContainer by hand once, from the Sources tab or the IPA.
+- **Next:** push, open a PR, get CI green on the exact head, merge (standing authority), confirm 0.6.3 is in the feed with a `sha256`. Then the owner installs it in LiveContainer.
 
 ## Current state
 
@@ -85,7 +105,7 @@ Plan artifact: https://claude.ai/artifact/GRPpkuK6yMvdAaeFsCpom9
   - **Jobs:**
     - core: Linux Docker `swift:6.2`, Python tests.
     - One simulator build.
-    - Four UI shards: compact or regular iPhone × `sync` or `features` suites (10 and 11 tests).
+    - Four UI shards: compact or regular iPhone × `sync` or `features` suites (11 and 11 tests).
     - Release IPA archive, verify, then publish on main.
   - On main, the `reuse` job takes the verified artifact from the merged PR's run when `ios/` and the workflow are unchanged, so publishing takes about a minute.
   - A PR run takes 30–40 minutes. macOS runners are sometimes unavailable; such a run is *cancelled*, not failed. Re-run it.

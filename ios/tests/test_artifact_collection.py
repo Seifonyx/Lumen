@@ -89,6 +89,21 @@ class ArtifactCollectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.collect_release()
 
+    def test_a_routine_run_needs_each_ui_group_once_on_one_iphone_size(self):
+        import shutil
+        spec = importlib.util.spec_from_file_location('native_collect', SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        shutil.rmtree(self.source / f'native-ios-{self.sha}-compact-features')
+        shutil.rmtree(self.source / f'native-ios-{self.sha}-regular-sync')
+        module.collect(self.source, self.destination, self.sha, module.SPLIT_PAIRS)
+        self.assertEqual(len(json.loads((self.destination / 'qa-devices.json').read_text())), 2)
+        # ...but still both groups: a split run missing one is rejected.
+        shutil.rmtree(self.destination)
+        shutil.rmtree(self.source / f'native-ios-{self.sha}-regular-features')
+        with self.assertRaisesRegex(ValueError, 'Missing verified'):
+            module.collect(self.source, self.destination, self.sha, module.SPLIT_PAIRS)
+
     def test_rejects_a_mismatched_source(self):
         path = self.source / f'native-ios-{self.sha}-release/release/build-manifest.json'
         manifest = json.loads(path.read_text())

@@ -124,11 +124,13 @@ jobs:
     # Explicit: a skipped reuse job (always, on pull requests) would otherwise skip every shard after it.
     if: ${{ !cancelled() && needs.simulator.result == 'success' }}
     name: iPhone ${{ matrix.profile }} / ${{ matrix.shard }} UI and Firebase
+    # Every UI test runs once, each group on one iPhone size: two Macs, one wave. GitHub rarely gives more than
+    # two Macs at once, so four shards ran in two waves. Both groups run on both sizes for a pull request
+    # labelled `full-tests` when opened or pushed (a big redesign), and on main and manual runs.
     strategy:
       fail-fast: false
       matrix:
-        profile: [compact, regular]
-        shard: [sync, features]
+        include: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-tests')) && '[{"profile":"compact","shard":"sync"},{"profile":"compact","shard":"features"},{"profile":"regular","shard":"sync"},{"profile":"regular","shard":"features"}]' || '[{"profile":"compact","shard":"sync"},{"profile":"regular","shard":"features"}]') }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -228,8 +230,9 @@ jobs:
   # published only once they have all passed (scripts/reuse_pr_run.py).
   release:
     name: Verify the release IPA
-    needs: [core, simulator, package]
-    if: ${{ !cancelled() && needs.core.result == 'success' && needs.simulator.result == 'success' && needs.package.result == 'success' }}
+    # Not the simulator build: that is for the UI shards, and the release should not wait on a second Mac.
+    needs: [core, package]
+    if: ${{ !cancelled() && needs.core.result == 'success' && needs.package.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -247,7 +250,7 @@ jobs:
           retention-days: 7
 
   verify:
-    name: Verify all four iPhone shards and release IPA
+    name: Verify the iPhone UI shards and release IPA
     needs: [release, build]
     if: ${{ !cancelled() && needs.release.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -259,7 +262,9 @@ jobs:
           pattern: native-ios-${{ github.sha }}-*
           path: native-artifacts
       - name: Verify coverage, emulator data, screenshots and IPA SHA-256
-        run: python3 ios/scripts/collect_artifacts.py --artifacts native-artifacts --output native-tested --source-commit "${{ github.sha }}"
+        env:
+          FULL: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-tests') }}
+        run: python3 ios/scripts/collect_artifacts.py --artifacts native-artifacts --output native-tested --source-commit "${{ github.sha }}" $([ "$FULL" = true ] || echo --split)
       - uses: actions/upload-artifact@v6
         with:
           name: tested-native-ios-${{ github.sha }}

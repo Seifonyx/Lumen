@@ -29,7 +29,8 @@ Both share the same Google/Firebase account and Firestore data. The native app w
   - `tests/test_self_update.py`.
 - **Checks so far:** Python tests pass locally, except the known Windows-only packaging test. Swift has not been compiled locally (no toolchain on this PC); CI is the first compile.
 - **Unverified until the owner tries it on the phone:** the real LiveContainer hand-off and re-sign, and the SideStore deep link. The first in-place update possible is 0.6.3 → the next version, because older feed entries have no checksum. The owner installs 0.6.3 into LiveContainer by hand once, from the Sources tab or the IPA.
-- **Next:** push, open a PR, get CI green on the exact head, merge (standing authority), confirm 0.6.3 is in the feed with a `sha256`. Then the owner installs it in LiveContainer.
+- **Blocked:** `github.com/Seifonyx/Lumen` is **archived** (read-only since about 2026-12-02), so the push was refused with a 403. Commit `Native 0.6.3: updates inside Lumen…` exists only locally on `native/self-update`. The owner must decide whether to unarchive the repo; Claude must not do that on its own.
+- **Next, once unarchived:** push, open a PR, get CI green on the exact head, merge (standing authority), and confirm 0.6.3 is in the feed with a `sha256`. Then the owner installs it in LiveContainer.
 
 ## Current state
 

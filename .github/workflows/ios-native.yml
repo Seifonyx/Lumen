@@ -166,10 +166,8 @@ jobs:
           mkdir -p ios/build/DerivedData/Build
           tar -C ios/build/DerivedData/Build -xf ios/build/simulator-products.tar
           rm ios/build/simulator-products.tar
-      - name: Project generator
-        run: |
-          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-          xcodegen --version
+          ls ios/build/DerivedData/Build/Products/*.xctestrun
+      # No project generator here: the shard runs the build's .xctestrun (scripts/test_simulators.py).
       - name: Run independent UI and Firebase shard
         run: bash ios/scripts/build.sh
       - name: Keep shard screenshots, provenance, checks and logs

@@ -217,7 +217,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def start():
-    seed()
     server = ThreadingHTTPServer(('127.0.0.1', 18081), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

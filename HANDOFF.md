@@ -13,24 +13,26 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
-- **In progress: 0.7.0 "all your models" on `native/all-models`.** The owner approved it, including the providers' official API endpoints, and asked for Auto to be excellent on latency, best model for the task, and very fast fallback.
+- **0.7.0 "all your models" is released** (#170, merged 2026-12-18). It is published as prerelease `native-ios-v0.7.0`. The feed's `sha256` `ae8d85b8…` and size 7866193 match the downloaded IPA.
+  - **Waiting on the owner:** update to it from inside Lumen in LiveContainer, the first real self-update. Then check over USB that `Documents/Applications/io.github.seifonyx.lumen.app/Info.plist` reads 0.7.0 and `LCDataUUID` is still `33391A9C-…`, with chats kept.
   - **Providers:** 32, the web's `provider-config.js` list, in `LumenCore/Providers.swift`. They use three wire formats: OpenAI-compatible, Gemini and Anthropic.
     - Cloudflare goes direct with an account ID (`cloudflare.account` Keychain slot). iOS has no CORS, so no relay is needed.
     - Alibaba accepts only its official endpoints.
     - OpenRouter lists free models only.
     - Account keys import for every provider. The web's `providerAccess` switch is respected, except for OpenAI and Anthropic, which were imported before that switch existed.
-  - **Auto** (`AutoRouter`, `ModelProfile`, `ModelHealth`, `ChatEngine.race`) has three parts:
+    - The web's GitHub Models provider isn't ported, because it isn't in `provider-config.js`.
+  - **Auto** (`AutoRouter`, `ModelProfile`, `ModelHealth`, `ChatEngine.race`):
     - **Best model for the task:** the web's scoring, ported.
     - **Latency:** a first-token EWMA learned on the device, a free backup raced against a slow start (free providers only, so no cost), one shared URLSession, and connections warmed when the composer gets focus.
-    - **Fallback:** any failure before the answer, including errors inside the stream, moves on at once. A refused key skips that whole provider. Adaptive first-word deadlines apply, plus a stall timeout, a 60 s no-answer budget and at most 6 attempts.
-    - **Old bug, fixed here:** fallback used to catch only errors thrown when the stream opened, so in practice it never ran.
+    - **Fallback:** any failure before the answer, including errors inside the stream, moves on at once. Before, only errors raised when the stream opened did, so fallback never ran. A refused key skips that whole provider. Adaptive first-word deadlines apply, plus a stall timeout, a 60 s no-answer budget and at most 6 attempts.
   - **Screens:**
-    - The model picker has search, favourites (swipe or context menu) and traits: Images, Thinks, Fast, Long chats, Web.
+    - The model picker has search, favourites (swipe or context menu) and traits.
     - Providers are grouped into Connected, Free to start and Paid per use, each with a "Get a key" link.
-    - Reasoning shows as "Thinking…", then a collapsible "Thought process"; it is synced as `thinking` in the web's schema.
-  - **Checks:** LumenCore has 195 tests, all passing on Linux (WSL Swift 6.2; see Gotchas). That includes `ReplyRaceTests`: in-stream fallback, hedge, deadline, stall, refused key, stop, reasoning, and health persistence. The app and UI tests have not been compiled locally; simulator CI is the first check. The UI test `testAutoPicksAModelForEachMessageAndSaysWhy` now also covers reasoning, through the fixture's `THINK_FIXTURE` prompt.
-  - **PR [#170](https://github.com/Seifonyx/Lumen/pull/170).** The first run's release archive failed on a Swift 6 "sending … risks causing data races" error in `ChatEngine.race`: closures over its local state. The Linux toolchain doesn't flag these, so keep the race's helpers as plain loops.
-  - **Not done yet:** green CI, merge and publish, then checking on the phone (the first real self-update inside LiveContainer, 0.6.3 → 0.7.0). The web's GitHub Models provider isn't ported, because it isn't in `provider-config.js`.
+    - Reasoning shows as "Thinking…", then a collapsible "Thought process". It is synced as `thinking`.
+  - **Checks:** LumenCore has 195 tests, including `ReplyRaceTests`. All four simulator shards passed on the merged head.
+  - **Not verified:**
+    - Warm-up is skipped in the fixture build, so it is untested. Real providers' streams, Auto's timings and the hedge are covered only by fakes until the phone.
+    - One CI run's connect test stalled for 32 s while typing and sent a cut-off message. It passed on the rerun and looks like the known simulator stall; if it recurs, investigate.
 - **The source is now called "Lumen"** (#168), not "Lumen Native". The source identifier `io.github.seifonyx.lumen.native.source` is unchanged, so anyone who already added the source keeps it. `publish.py` keeps the source's own name.
 - **Faster native CI (#166, merged 2026-12-18):** shards run the build's `.xctestrun`, so they skip `brew install xcodegen` and Swift package resolution. That saves about 3.5–5 min per shard; the slowest shard went from 30.2 to 25.2 min.
   - Test times are noisy, and one test can differ 2x between runs. Compare shard groups on the same iPhone size. The original sync/features split is balanced within noise.
@@ -117,7 +119,7 @@ The iPhone app is a good chat shell, but it reaches 4 providers (Groq, Gemini, O
 
 ## Next steps, in priority order
 
-1. **Finish 0.7.0:** open the PR from `native/all-models`, fix whatever the simulator shards find, merge after CI is green on that head, then check on the phone over USB, including the update from inside Lumen.
+1. **The owner updates to 0.7.0 inside Lumen**, then the USB check above. After that, try Auto on the phone with real keys: a quick question, code, a photo, and a thinking model.
 2. **The phone round runs alongside:** the owner uses 0.6.3 in LiveContainer, and anything broken ships as a fix release before or with 0.7.0. Untested on the phone so far: mic dictation and Read aloud, and tapping a reply notification (if Lumen opens blank, look at `ReplyNotifier.userNotificationCenter(_:didReceive:)` → `LumenRequests.openChat` → `RootView.openNotifiedChat()`). The first update inside LiveContainer (0.6.3 → 0.7.0) also tests the self-updater for real.
 3. **The rest of Phase 5, in order** (above).
 4. **Optional web deploy** of the undeployed `src/` fixes (Deploy workflow, `presentation=canvas`).

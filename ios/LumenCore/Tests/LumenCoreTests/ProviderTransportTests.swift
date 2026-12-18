@@ -41,13 +41,24 @@ private final class TransportURLProtocol: URLProtocol {
             return
         }
         let host = request.url!.host!
-        let event: String
+        let mode = request.value(forHTTPHeaderField: "Authorization") ?? request.value(forHTTPHeaderField: "x-api-key")
+            ?? request.value(forHTTPHeaderField: "x-goog-api-key") ?? ""
+        var events: [String]
         if host == "generativelanguage.googleapis.com" {
-            event = #"{"candidates":[{"content":{"parts":[{"text":"Hello 👋"}]}}]}"#
+            events = [#"{"candidates":[{"content":{"parts":[{"text":"Hello 👋"}]}}]}"#]
+            if mode.hasSuffix("fixture-thought") { events.insert(#"{"candidates":[{"content":{"parts":[{"text":"Pondering","thought":true}]}}]}"#, at: 0) }
         } else if host == "api.anthropic.com" {
-            event = #"{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello 👋"}}"#
-        } else { event = #"{"choices":[{"delta":{"content":"Hello 👋"}}]}"# }
-        client?.urlProtocol(self, didLoad: Data(("data: " + event + "\r\n\r\n").utf8))
+            events = [#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello 👋"}}"#]
+            if mode.hasSuffix("fixture-thought") { events.insert(#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Pondering"}}"#, at: 0) }
+        } else if mode.hasSuffix("fixture-thought") {
+            events = [#"{"choices":[{"delta":{"reasoning_content":"Pondering"}}]}"#, #"{"choices":[{"delta":{"content":"Hello 👋"}}]}"#]
+        } else if mode.hasSuffix("fixture-think-tags") {
+            events = [#"{"choices":[{"delta":{"content":"<thi"}}]}"#, #"{"choices":[{"delta":{"content":"nk>Ponder"}}]}"#,
+                      #"{"choices":[{"delta":{"content":"ing</th"}}]}"#, #"{"choices":[{"delta":{"content":"ink>\n\nHello 👋"}}]}"#]
+        } else if mode.hasSuffix("fixture-stream-429") {
+            events = [#"{"error":{"code":429,"message":"fixture-secret-detail"}}"#]
+        } else { events = [#"{"choices":[{"delta":{"content":"Hello 👋"}}]}"#] }
+        for event in events { client?.urlProtocol(self, didLoad: Data(("data: " + event + "\r\n\r\n").utf8)) }
         if request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-hold" { return }
         client?.urlProtocolDidFinishLoading(self)
     }
@@ -63,20 +74,21 @@ extension TransportURLProtocol: @unchecked Sendable {}
         config.protocolClasses = [TransportURLProtocol.self]
         return OpenAICompatibleStreamingClient(urlSession: URLSession(configuration: config))
     }
-    @Test(arguments: AIProviderID.allCases) func routesHeadersBodiesAndStreamToTheChosenProvider(_ provider: AIProviderID) async throws {
+    private static let directProviders = AIProviderID.allCases.filter { $0 != .cloudflare }
+
+    @Test(arguments: directProviders) func routesHeadersBodiesAndStreamToTheChosenProvider(_ provider: AIProviderID) async throws {
         let model = AIModel(id: "fixture-model", name: "Fixture", providerId: provider.rawValue)
         let messages = [ChatMessage(role: .system, content: "Instructions"), ChatMessage(role: .user, content: "Question")]
         let stream = try await client().stream(messages: messages, model: model, apiKey: "fixture-key")
         var text = ""
         for try await token in stream { text += token }
         #expect(text == "Hello 👋")
-        let host: String
-        switch provider { case .groq: host = "api.groq.com"; case .openai: host = "api.openai.com"; case .gemini: host = "generativelanguage.googleapis.com"; case .anthropic: host = "api.anthropic.com" }
-        let request = try #require(TransportURLProtocol.capture.read(host))
+        let base = try #require(URL(string: provider.base))
+        let request = try #require(TransportURLProtocol.capture.read(base.host!))
         let data = try #require(request.httpBody)
         let object = try JSONSerialization.jsonObject(with: data)
         let body = try #require(object as? [String: Any])
-        switch provider {
+        switch provider.wire {
         case .gemini:
             #expect(request.value(forHTTPHeaderField: "x-goog-api-key") == "fixture-key")
             #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
@@ -89,13 +101,80 @@ extension TransportURLProtocol: @unchecked Sendable {}
             #expect(request.url?.path == "/v1/messages")
             #expect(body["system"] as? String == "Instructions")
             #expect((body["messages"] as? [[String: Any]])?.count == 1)
-        default:
+        case .openAI:
             #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-key")
-            #expect(request.url?.path == (provider == .groq ? "/openai/v1/chat/completions" : "/v1/chat/completions"))
+            #expect(request.url?.path == base.path + "/chat/completions")
             #expect((body["messages"] as? [[String: Any]])?.count == 2)
             #expect(body["model"] as? String == "fixture-model")
         }
     }
+
+    @Test func cloudflareUsesTheAccountsOwnEndpointAndNeedsOne() async throws {
+        let credential = ProviderCredential(key: "k", accountID: String(repeating: "a", count: 32))
+        let base = try #require(credential.base(for: .cloudflare))
+        #expect(base == "https://api.cloudflare.com/client/v4/accounts/" + String(repeating: "a", count: 32) + "/ai/v1")
+        #expect(ProviderCredential(key: "k", accountID: "not-an-account").base(for: .cloudflare) == nil)
+        let model = AIModel(id: "@cf/meta/llama", name: "Llama", providerId: "cloudflare", endpoint: base)
+        var text = ""
+        for try await token in try await client().stream(messages: [ChatMessage(role: .user, content: "Hi")], model: model, apiKey: "fixture-key") { text += token }
+        #expect(text == "Hello 👋")
+        let request = try #require(TransportURLProtocol.capture.read("api.cloudflare.com"))
+        #expect(request.url?.path == "/client/v4/accounts/" + String(repeating: "a", count: 32) + "/ai/v1/chat/completions")
+        await #expect(throws: ProviderRequestError.self) {
+            _ = try await client().stream(messages: [], model: AIModel(id: "m", name: "m", providerId: "cloudflare"), apiKey: "k")
+        }
+    }
+
+    @Test func alibabaAcceptsOnlyOfficialEndpoints() {
+        #expect(ProviderCredential(key: "k").base(for: .alibaba) == AIProviderID.alibaba.base)
+        #expect(ProviderCredential(key: "k", endpoint: "https://dashscope-us.aliyuncs.com/compatible-mode/v1").base(for: .alibaba) != nil)
+        #expect(ProviderCredential(key: "k", endpoint: "https://evil.example.com/compatible-mode/v1").base(for: .alibaba) == nil)
+        #expect(ProviderCredential(key: "k", endpoint: "http://dashscope.aliyuncs.com/compatible-mode/v1").base(for: .alibaba) == nil)
+    }
+
+    @Test(arguments: [AIProviderID.groq, .gemini, .anthropic]) func reasoningArrivesApartFromTheAnswer(_ provider: AIProviderID) async throws {
+        let model = AIModel(id: provider == .gemini ? "gemini-2.5-flash" : "fixture-model", name: "Fixture", providerId: provider.rawValue)
+        var chunks: [ReplyChunk] = []
+        for try await chunk in try await client().streamChunks(messages: [ChatMessage(role: .user, content: "Hi")], model: model, apiKey: "fixture-thought") {
+            chunks.append(chunk)
+        }
+        #expect(chunks == [.reasoning("Pondering"), .text("Hello 👋")])
+        if provider == .gemini {
+            let body = try #require(TransportURLProtocol.capture.read("generativelanguage.googleapis.com")?.httpBody)
+            let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+            #expect(((json["generationConfig"] as? [String: Any])?["thinkingConfig"] as? [String: Any])?["includeThoughts"] as? Bool == true)
+        }
+    }
+
+    @Test func inlineThinkTagsBecomeReasoningEvenAcrossChunks() async throws {
+        var reasoning = "", text = ""
+        for try await chunk in try await client().streamChunks(messages: [ChatMessage(role: .user, content: "Hi")], model: AIModel.defaults[3], apiKey: "fixture-think-tags") {
+            switch chunk { case .reasoning(let r): reasoning += r; case .text(let t): text += t }
+        }
+        #expect(reasoning == "Pondering")
+        #expect(text == "Hello 👋")
+    }
+
+    @Test func aLimitReportedInsideTheStreamIsAnHTTPErrorWithoutItsText() async {
+        do {
+            for try await _ in try await client().stream(messages: [], model: AIModel.defaults[3], apiKey: "fixture-stream-429") {}
+            Issue.record("Expected a limit")
+        } catch {
+            #expect(ReplyFailure.classify(error) == .rateLimited)
+            #expect(!error.localizedDescription.contains("fixture-secret-detail"))
+        }
+    }
+
+    @Test func thinkTagSplitterPassesOrdinaryTextThrough() {
+        var splitter = ThinkTagSplitter()
+        #expect(splitter.split("<") == [])
+        #expect(splitter.split("b>bold") == [.text("<b>bold")])
+        #expect(splitter.split(" more") == [.text(" more")])
+        var thinking = ThinkTagSplitter()
+        #expect(thinking.split("<think>abc</think>Hi") == [.reasoning("abc"), .text("Hi")])
+        #expect(thinking.split(" there") == [.text(" there")])
+    }
+
     @Test func httpErrorsNeverEchoTheProviderResponseBody() async {
         do {
             let stream = try await client().stream(messages: [], model: AIModel.defaults[3], apiKey: "fixture-denied-secret")

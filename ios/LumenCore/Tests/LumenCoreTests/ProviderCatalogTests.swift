@@ -14,7 +14,7 @@ private final class CatalogURLProtocol: URLProtocol {
         if request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-rejected-secret-435" {
             status = 401; body = "never echo a rejected secret"
         } else if request.url?.host == "generativelanguage.googleapis.com" {
-            status = 200; body = #"{"models":[{"name":"models/gemini-live","displayName":"Gemini live","supportedGenerationMethods":["generateContent"]},{"name":"models/embedding","supportedGenerationMethods":["embedContent"]}]}"#
+            status = 200; body = #"{"models":[{"name":"models/gemini-fixture","displayName":"Gemini fixture","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-live","displayName":"Gemini live","supportedGenerationMethods":["generateContent"]},{"name":"models/embedding","supportedGenerationMethods":["embedContent"]}]}"#
         } else if request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-provider-key" {
             status = 200; body = #"{"data":[{"id":"fixture-model","active":true}]}"#
         } else {
@@ -41,7 +41,7 @@ extension CatalogURLProtocol: @unchecked Sendable {}
         #expect(models.map(\.id) == ["llama-3.3-70b-versatile"])
         #expect(models.first?.providerId == "groq")
         let gemini = try await catalog().models(provider: .gemini, apiKey: "fixture")
-        #expect(gemini.map(\.id) == ["gemini-live"])
+        #expect(gemini.map(\.id) == ["gemini-fixture"], "speech-only Live models are not chat models")
     }
     @Test func rejectedKeysProduceAnActionableErrorWithoutEchoingTheKey() async {
         do {

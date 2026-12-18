@@ -1,9 +1,12 @@
 {
-  "title": "Updates inside Lumen · 0.6.3",
-  "description": "Lumen tells you when a new version is out and, in LiveContainer, installs it without a new IPA.",
+  "title": "All your models · 0.7.0",
+  "description": "Lumen now reaches every AI service the web app does, and Auto picks faster, picks better and switches in a moment when a model fails.",
   "notes": [
-    "When a new version is out, Lumen shows what's new. Later, find it in Settings › About.",
-    "In LiveContainer, tap Update: Lumen downloads and checks the new version, then opens LiveContainer's list. Open Lumen there to finish. Your chats and settings stay.",
-    "Installed with AltStore or SideStore? Update hands the new version to the store that installed Lumen."
+    "32 AI services, the same as the web: OpenRouter, Cerebras, Mistral, DeepSeek, xAI, Perplexity, Cloudflare and more join Groq, Gemini, OpenAI and Anthropic. Keys you saved in your Lumen account load by themselves.",
+    "Auto learns how fast each of your models starts answering on this iPhone and how reliably it answers, and uses that with what each model is best at.",
+    "When a model hits its limit, is down or refuses a key, Auto moves to another service at once. When a model is slow to start, a free one is raced against it and the first to answer wins.",
+    "The models list shows which ones read images, think first or are fast here. Search by model or service, and swipe a model to make it a favourite.",
+    "Thinking models show their reasoning while they work; tap Thought process to read it afterwards.",
+    "Lumen opens with your models ready, and connects to the service while you type so the reply starts sooner."
   ]
 }

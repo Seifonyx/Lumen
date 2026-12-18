@@ -63,6 +63,7 @@ public enum WebChatCodec {
         if role == .assistant {
             message.modelID = fields["model"] as? String
             message.route = fields["route"] as? String
+            message.thinking = fields["thinking"] as? String
         }
         return message
     }
@@ -119,6 +120,7 @@ public enum WebChatCodec {
                           "index": index, "status": status]) { _, new in new }
             if let model = message.modelID ?? chat.selectedModelId, fields["model"] == nil || message.sourceMessageID != nil { fields["model"] = model }
             if let route = message.route { fields["route"] = route }
+            if let thinking = message.thinking, !thinking.isEmpty { fields["thinking"] = String(thinking.prefix(60_000)) }
             if case .error = message.status {} else { fields.removeValue(forKey: "error") }
             if case .error(let error) = message.status { fields["error"] = error }
             if let attachments = message.attachments, !attachments.isEmpty, fields["files"] == nil {

@@ -420,6 +420,7 @@ struct ChatView: View {
                 .lineLimit(typeSize.isAccessibilitySize ? 1...3 : 1...8)
                 .font(.body)
                 .focused(focused)
+                .onChange(of: focused.wrappedValue) { _, isFocused in if isFocused { warmConnections() } }
                 .padding(.vertical, 11)
                 .accessibilityLabel("Message Lumen")
                 .accessibilityIdentifier("messageComposer")
@@ -518,6 +519,19 @@ struct ChatView: View {
         else { focused.wrappedValue = true }
     }
 
+    /// While you type, open the connections the reply will likely use: Auto's first choice and first backup, or
+    /// the model you chose. The reply then starts without that setup.
+    private func warmConnections() {
+        if autoModel {
+            let draft = composer.draft.isEmpty ? "hi" : composer.draft
+            guard let plan = AutoRouter.plan(text: draft, hasImage: false, conversationCharacters: 0, models: connectedModels,
+                                             health: engine.health?.snapshot() ?? .empty) else { return }
+            engine.warm([plan.model] + plan.fallbacks.prefix(1))
+        } else if let model = engine.selectedModel {
+            engine.warm([model])
+        }
+    }
+
     private func send() {
         dictation.stop()
         notifier.askOnce()
@@ -527,8 +541,10 @@ struct ChatView: View {
             let hasImage = composer.attachmentIDs.contains { (try? engine.attachment(id: $0))?.kind == .image }
             let size = engine.currentConversation.messages.reduce(0) { $0 + $1.content.count }
             let previous = engine.currentConversation.messages.last { $0.role == .assistant }?.modelID
+            let recent = engine.currentConversation.messages.last { $0.role == .user }?.content
             guard let plan = AutoRouter.plan(text: composer.draft, hasImage: hasImage, conversationCharacters: size,
-                                             models: connectedModels, previousModelID: previous),
+                                             models: connectedModels, previousModelID: previous, recentText: recent,
+                                             health: engine.health?.snapshot() ?? .empty),
                   let key = connections.key(for: plan.model) else {
                 engine.errorMessage = hasImage ? "None of your connected models can read photos. Connect one that can, or choose a model."
                                                : "Connect a provider in Settings › Router first."
@@ -537,7 +553,7 @@ struct ChatView: View {
             engine.selectModel(plan.model)
             let fallbacks = plan.fallbacks.compactMap { model in connections.key(for: model).map { ReplyAttempt(model: model, apiKey: $0) } }
             guard engine.submit(prompt: composer.draft, attachmentIDs: composer.attachmentIDs, apiKey: key,
-                                fallbacks: fallbacks, route: plan.reason) != nil else { return }
+                                fallbacks: fallbacks, route: plan.reason, pace: plan.pace) != nil else { return }
         } else {
             guard let key = connections.key(for: engine.selectedModel),
                   engine.submit(prompt: composer.draft, attachmentIDs: composer.attachmentIDs, apiKey: key) != nil else { return }

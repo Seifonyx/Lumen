@@ -42,10 +42,14 @@ private final class FlakyClient: AIStreamingClient, @unchecked Sendable {
         #expect(plan.reason.contains("quick"))
     }
 
-    @Test func codeGoesToACodeModel() throws {
+    @Test func codeGoesToTheStrongestCoder() throws {
+        // A frontier model beats a small code specialist; among models of similar strength, the specialist wins.
         let plan = try #require(AutoRouter.plan(text: "Refactor this Python function and fix the bug", hasImage: false, conversationCharacters: 0, models: all))
-        #expect(plan.model.id == coder.id)
+        #expect(plan.model.id == pro.id)
         #expect(plan.reason == "good at code")
+        #expect(plan.pace == .heavy)
+        let open = try #require(AutoRouter.plan(text: "Refactor this Python function and fix the bug", hasImage: false, conversationCharacters: 0, models: [groq, coder]))
+        #expect(open.model.id == coder.id)
     }
 
     @Test func photosNeedAModelThatReadsImages() throws {
@@ -77,13 +81,24 @@ private final class FlakyClient: AIStreamingClient, @unchecked Sendable {
         #expect(reply?.modelID == flash.id)
     }
 
-    @Test @MainActor func aRefusedKeyIsNotRetriedOnAnotherModel() async {
+    @Test @MainActor func aRefusedKeySkipsThatProviderButNotTheOthers() async {
+        // The refused Groq key would fail the coder model too, so Auto goes straight to Gemini.
         let client = FlakyClient(failing: [groq.id], failure: ProviderRequestError.http(401, "Groq"))
         let engine = ChatEngine(client: client, store: MemoryConversationStore())
         engine.selectModel(groq)
-        await engine.submit(prompt: "hi", apiKey: "k1", fallbacks: [ReplyAttempt(model: flash, apiKey: "k2")])?.value
+        await engine.submit(prompt: "hi", apiKey: "k1", fallbacks: [ReplyAttempt(model: coder, apiKey: "k1"), ReplyAttempt(model: flash, apiKey: "k2")])?.value
+        #expect(client.models == [groq.id, flash.id])
+        #expect(engine.currentConversation.messages.last?.content == "From \(flash.id)")
+    }
+
+    @Test @MainActor func aRefusedKeyWithNothingElseShowsTheRefusal() async {
+        let client = FlakyClient(failing: [groq.id], failure: ProviderRequestError.http(401, "Groq"))
+        let engine = ChatEngine(client: client, store: MemoryConversationStore())
+        engine.selectModel(groq)
+        await engine.submit(prompt: "hi", apiKey: "k1")?.value
         #expect(client.models == [groq.id])
-        if case .error = engine.currentConversation.messages.last?.status {} else { Issue.record("Expected the refusal to show") }
+        if case .error(let message) = engine.currentConversation.messages.last?.status { #expect(message.contains("didn't accept")) }
+        else { Issue.record("Expected the refusal to show") }
     }
 
     @Test func repliesKeepTheirModelAndRouteInTheWebFormat() throws {

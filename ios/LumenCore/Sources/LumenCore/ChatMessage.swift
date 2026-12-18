@@ -26,6 +26,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     /// The model that wrote this reply (the web's per-message `model`), and why Auto chose it (`route`).
     public var modelID: String?
     public var route: String?
+    /// A thinking model's reasoning before its answer (the web's `thinking`).
+    public var thinking: String?
 
     public init(
         id: String = UUID().uuidString,

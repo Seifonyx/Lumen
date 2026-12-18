@@ -29,7 +29,22 @@ public struct MarkdownListItem: Equatable, Sendable {
 }
 
 public enum MarkdownBlocks {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var parsed: [String: [MarkdownBlock]] = [:]
+
+    /// Parsed once per text: a chat redraws every message for each word of a reply being written, and parsing
+    /// them all again each time made long chats stutter.
     public static func parse(_ source: String) -> [MarkdownBlock] {
+        if let hit = lock.withLock({ parsed[source] }) { return hit }
+        let blocks = parseUncached(source)
+        lock.withLock {
+            if parsed.count > 400 { parsed.removeAll() }
+            parsed[source] = blocks
+        }
+        return blocks
+    }
+
+    static func parseUncached(_ source: String) -> [MarkdownBlock] {
         let lines = source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         var blocks: [MarkdownBlock] = []
         var paragraph: [String] = []

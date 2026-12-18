@@ -6,14 +6,18 @@ public struct ChatMetadataPatch: Codable, Sendable, Equatable {
     public var pinned: Bool?
     public var archived: Bool?
     public var project: ProjectAssignment?
-    public init(title: String? = nil, pinned: Bool? = nil, archived: Bool? = nil, project: ProjectAssignment? = nil) {
+    public var section: SectionAssignment?
+    public init(title: String? = nil, pinned: Bool? = nil, archived: Bool? = nil, project: ProjectAssignment? = nil,
+                section: SectionAssignment? = nil) {
         id = UUID().uuidString; self.title = title; self.pinned = pinned; self.archived = archived; self.project = project
+        self.section = section
     }
     public func apply(to chat: inout Conversation) {
         if let title { chat.title = title }
         if let pinned { chat.pinned = pinned }
         if let archived { chat.archived = archived }
         if let project { chat.projectId = project.projectID }
+        if let section { chat.sectionId = section.sectionID }
     }
 }
 

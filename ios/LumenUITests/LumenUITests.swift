@@ -49,7 +49,8 @@ final class LumenUITests: XCTestCase {
         let panel = app.buttons["sidebarNewChat"]
         XCTAssertTrue(backdrop.waitForExistence(timeout: 5))
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
-        backdrop.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // The dimmed chat slides right with the sidebar open: only its left edge is on screen.
+        backdrop.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5),
                       "Tapping the exposed chat must close the sidebar")
         XCTAssertTrue(app.buttons["openSidebar"].isHittable)
@@ -106,8 +107,34 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 3))
     }
 
+    /// A chat row in the sidebar. The list builds only the rows on screen (it can hold hundreds of chats), so on a
+    /// small iPhone the row may be further down: scroll until it is built, down first, then back up.
+    private func sidebarRow(_ id: String, timeout: TimeInterval = 10) -> XCUIElement {
+        let row = app.buttons[id]
+        let list = app.scrollViews.containing(.button, identifier: "sidebar-library").firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        var swipes = 0
+        while Date() < deadline {
+            if row.waitForExistence(timeout: 1.5) { break }
+            guard list.exists else { continue }
+            if swipes < 6 { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
+            swipes = (swipes + 1) % 12
+        }
+        return row
+    }
+
     /// Opens the sidebar, tapping again if the first tap landed while a sheet was still closing.
     private func openSidebar() {
+        // A sidebar still sliding shut (after a delete, say) moves the chat under the tap, which then lands on the
+        // model name and opens the model list. Wait until it has gone and the chat has stopped moving.
+        _ = app.buttons["sidebarNewChat"].waitForNonExistence(timeout: 3)
+        let button = app.buttons["openSidebar"]
+        var last = button.frame
+        for _ in 0..<10 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            if button.frame == last { break }
+            last = button.frame
+        }
         for _ in 0..<3 {
             app.buttons["openSidebar"].tap()
             if app.buttons["openSettings"].waitForExistence(timeout: 3) { waitForSidebarToSettle(); return }
@@ -417,8 +444,8 @@ final class LumenUITests: XCTestCase {
         defer { app.terminate() }
         signInAndChooseModel()
         app.buttons["openSidebar"].tap()
-        let history = app.buttons["history-long-fixture"]
-        XCTAssertTrue(history.waitForExistence(timeout: 10)); history.tap()
+        let history = sidebarRow("history-long-fixture")
+        XCTAssertTrue(history.exists); history.tap()
         // The history row is visible as soon as Firestore metadata arrives, but the
         // first 60 message documents load asynchronously. Wait for real page readiness.
         let older = app.buttons["loadEarlierMessages"]
@@ -454,7 +481,7 @@ final class LumenUITests: XCTestCase {
         // reopen the sidebar and hold again (the menu itself is what this test checks).
         for _ in 0..<3 {
             openSidebar()
-            XCTAssertTrue(target.waitForExistence(timeout: 30), "The cloud chat list must load")
+            XCTAssertTrue(sidebarRow("history-delete-fixture", timeout: 30).exists, "The cloud chat list must load")
             target.press(forDuration: 1.2)
             if app.buttons["Delete chat"].waitForExistence(timeout: 3) { break }
         }
@@ -482,8 +509,8 @@ final class LumenUITests: XCTestCase {
         XCTAssertNotEqual(composer.value as? String, "A native question")
         capture("connected-reply")
         app.buttons["openSidebar"].tap()
-        let webChat = app.buttons["history-web-fixture"]
-        XCTAssertTrue(webChat.waitForExistence(timeout: 10))
+        let webChat = sidebarRow("history-web-fixture")
+        XCTAssertTrue(webChat.exists)
         webChat.tap()
         XCTAssertTrue(app.staticTexts["An existing web reply."].waitForExistence(timeout: 15))
         enterDraft("Native follow-up")
@@ -542,7 +569,9 @@ final class LumenUITests: XCTestCase {
         defer { app.terminate() }
         signInAndChooseModel()
         app.buttons["openSidebar"].tap()
-        app.buttons["history-revision-fixture"].tap()
+        let revision = sidebarRow("history-revision-fixture")
+        XCTAssertTrue(revision.exists)
+        revision.tap()
         XCTAssertTrue(app.staticTexts["A native streamed reply."].waitForExistence(timeout: 15))
         let edit = app.buttons["Edit message"].firstMatch
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: edit)
@@ -567,19 +596,23 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(versions.waitForExistence(timeout: 10))
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: versions)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed)
+        XCTAssertEqual(versions.label, "Version 3 of 3")
+        capture("message-versions-switcher")
         versions.tap()
-        XCTAssertTrue(app.navigationBars["Versions"].waitForExistence(timeout: 10),
-                      "Version history must open a stable, accessible picker")
         let originalVersion = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@", "Version 1 · Original")
         ).firstMatch
         XCTAssertTrue(originalVersion.waitForExistence(timeout: 10),
-                      "The original version must be selectable after edit and regeneration")
+                      "The versions list must offer the original after edit and regeneration")
         originalVersion.tap()
-        XCTAssertTrue(app.navigationBars["Versions"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Original revision question"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Edited revision question"].exists)
+        XCTAssertFalse(app.buttons["versionPrevious"].isEnabled, "The first version has nothing before it")
         capture("message-versions-original")
+        // The arrows step through versions in place.
+        app.buttons["versionNext"].tap()
+        XCTAssertTrue(app.staticTexts["Edited revision question"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["conversationVersions"].label, "Version 2 of 3")
         settings()
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 15))
     }
@@ -590,8 +623,8 @@ final class LumenUITests: XCTestCase {
         defer { app.terminate() }
         signInAndChooseModel()
         app.buttons["openSidebar"].tap()
-        let row = app.buttons["history-metadata-fixture"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let row = sidebarRow("history-metadata-fixture")
+        XCTAssertTrue(row.exists)
         row.tap()
         // Firestore message documents may arrive after their chat metadata on a
         // cold iOS simulator. Wait for the actual message, not merely the sidebar
@@ -610,6 +643,23 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Renamed training chat"].waitForExistence(timeout: 5))
         row.press(forDuration: 1)
         app.buttons["Pin"].tap()
+        // Sections: make one from a chat's menu, which moves the chat into it; fold it away and back.
+        row.press(forDuration: 1)
+        app.buttons["Move to section"].tap()
+        app.buttons["New section…"].tap()
+        let sectionName = app.textFields["sectionName"]
+        XCTAssertTrue(sectionName.waitForExistence(timeout: 5))
+        sectionName.typeText("Training")
+        app.buttons["saveSection"].tap()
+        let section = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "section-")).firstMatch
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        XCTAssertEqual(section.label, "Training, 1 chat")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        capture("sidebar-sections")
+        section.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "A folded section hides its chats")
+        section.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.press(forDuration: 1)
         app.buttons["Archive"].tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))

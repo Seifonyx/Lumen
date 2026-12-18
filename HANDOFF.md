@@ -13,6 +13,37 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
+- **In progress: 0.8.0 "Sections", PR #175 (branch `native/look-0.8.0`, stacked on 0.7.2, PR #174).** This is the owner's redesign list from 2026-12-18.
+  - **Done:**
+    - Sections (`Sections.swift`, `SectionViews.swift`, the sidebar).
+    - The model picker, rebuilt in `WorkspaceView.swift`.
+    - The inline `VersionSwitcher`; the versions sheet is gone.
+    - Sidebar motion, in `RootView.setSidebar` and the drag.
+    - Compact `LumenBarButton` toolbar buttons, using `.sharedBackgroundVisibility(.hidden)`.
+  - **Sync:** the sections list is `nativeSections` on `modelRouter/{uid}` (mergeFields only). A chat's section is `nativeSection` on its chat document, sent through the metadata outbox. Firestore rules are unchanged.
+  - **Sidebar dock:** account, "Search N chats" and New chat sit in one glass strip at the foot of the sidebar; the list scrolls under it. The owner's reference was Claude's sidebar, and they asked that it not be copied. It replaces the top search icon, the New chat row and the Settings row, and keeps their UI-test identifiers.
+  - **Not verified yet:**
+    - The app has not been compiled; only CI can build it. Watch it for iOS 26 API errors.
+    - On the phone: sidebar feel, and the stutter log after 0.7.2.
+  - **0.7.2's first CI run** failed one UI test on the compact iPhone, and it was the test's fault: the sidebar is now lazy, so a chat row below the fold isn't in the accessibility tree. UI tests now find chats with `sidebarRow(_:)`, which scrolls until the row exists.
+  - **0.7.2's second run** failed `testConnectedDeleteCleansTheCloudConversation` on the regular iPhone, again the test's fault: after a delete the sidebar slides shut, and a tap on `openSidebar` mid-slide hit the model title and opened the model list. `openSidebar()` now waits for `sidebarNewChat` to go and the button to stop moving. The regular sync shard that run was a GitHub capacity cancellation (job never acquired a runner), not a failure.
+  - **0.7.2 is folded into 0.8.0** (PR #174 cancelled, commented; GitHub marks it merged when #175 lands).
+  - **0.8.0 CI (c677bf9b)** failed every UI test at one step: the sidebar dock's avatar ignored taps, so Settings never opened. The avatar's accessible frame had shrunk to its letter; the dock was a `GlassEffectContainer` with interactive glass inside each label. Fixed in 8d7e0da2: plain HStack, full-size content shapes, glass on the buttons. Not yet verified by a UI run. Because every test signs in through Settings, sections, the version switcher and the model picker have not been exercised by UI tests yet.
+  - **Release order changed (owner, 2026-12-18), merged into this branch from `ci/publish-after-build`:** a new job "Verify the release IPA" (needs core + archive) produces the verified artifact; main publishes once it passes, reusing a PR run that is still running its UI shards (`reuse_pr_run.py`; a run with any failed job is never reused). Routine PRs run each UI group once on one iPhone size (compact/sync, regular/features: two Macs, one wave); a PR labelled `full-tests` at open/push, main and manual runs do all four. Owner declined paid CI; free runners only.
+  - **Next:** when "Verify the release IPA" passes on this branch, merge #175 (`--match-head-commit`) and check the release and SideStore feed. Then watch the PR run's UI shards and fix anything they find in 0.8.1. Then make UI tests start signed in (a launch argument) to cut ~20 s per test.
+- **In progress: 0.7.2, branch `native/smoother-0.7.2`, with fixes from the first real diagnostics** (pulled over USB 2026-12-18 from 0.7.1: 70 events, one session).
+  - **What the log showed:**
+    - No freezes over 250 ms.
+    - 16 stutter windows lost 3.2 s of frames, with late frames of 50–180 ms on the chat screen and the sidebar.
+    - Auto's plan took 104 ms on the main thread (`planMs`). It runs when the composer gets focus and again on send, both during the keyboard animation.
+    - The hedge worked on real services: Gemini hadn't started after 2.5 s, so Groq was raced and answered in 0.35 s.
+  - **Fixes:**
+    - `ModelProfileCache` keeps each model's traits instead of running about 30 regexes per model per plan.
+    - `AutoRouter.analyze` builds one compiled pattern per word list, instead of about 80 regex compilations per message.
+    - `MarkdownBlocks.parse` and `MessageContent.inline` cache by text, because every message re-parsed on every streamed word.
+    - The sidebar's chat list is a `LazyVStack` and is computed once per body.
+  - **Checks:** LumenCore has 208 tests, including `SpeedTests`: four plans over 300 models in under 80 ms, in a debug build.
+  - **Next:** release, then the owner uses it and the log is pulled again. If stutters remain, add main-thread stack sampling to `HangWatch` for late frames over 50 ms; that needs dSYMs from the archive to symbolicate.
 - **0.7.1 "Smoother" is released** (#172, merged 2026-12-18). It is prerelease `native-ios-v0.7.1`; the feed's `sha256` `4635d274…` matches the IPA. The phone was still on 0.7.0 at release time. The owner updated to 0.7.0 in LiveContainer; over USB it read 0.7.0 with the same `LCDataUUID`. They report stutters and "some bugs", not yet described.
   - **Diagnostics:**
     - `LumenCore/Diagnostics.swift` writes an on-device JSONL log to `Application Support/Lumen/Logs`, kept 7 days and capped at 8 MB. Secrets, e-mail addresses and URL queries are redacted (tested).

@@ -74,7 +74,7 @@ struct RootView: View {
                     .frame(maxHeight: .infinity)
                     .background(LumenPalette.canvas)
                     // A little parallax, so the sidebar seems to sit beneath the chat.
-                    .offset(x: -width * 0.3 * (1 - sidebarProgress))
+                    .offset(x: -width * 0.22 * max(0, 1 - sidebarProgress))
                     .allowsHitTesting(sidebarOpen)
                     .accessibilityHidden(!sidebarOpen)
                     .accessibilityIdentifier("sidebarPanel")
@@ -93,33 +93,48 @@ struct RootView: View {
                     .navigationTitle(engine.isTemporary ? "Temporary chat" : engine.currentConversation.messages.isEmpty ? "Lumen" : engine.currentConversation.title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
+                        // Lumen draws its own, smaller glass for these: the system's 44-point bubbles crowded the title.
                         ToolbarItem(placement: .topBarLeading) {
-                            Button("Open sidebar", systemImage: "sidebar.left") { setSidebar(true) }
-                            .accessibilityIdentifier("openSidebar")
+                            LumenBarButton(title: "Open sidebar", symbol: "text.alignleft") { setSidebar(true) }
+                                .background { Circle().fill(.clear).frame(width: 38, height: 38).glassEffect(.regular, in: .circle) }
+                                .accessibilityIdentifier("openSidebar")
                         }
-                        ToolbarItemGroup(placement: .topBarTrailing) {
-                            Button(engine.isTemporary ? "Leave temporary chat" : "Temporary chat", systemImage: "eye.slash") {
-                                if engine.isTemporary { requestNewChat() }
-                                else { request(.temporary) }
+                        .sharedBackgroundVisibility(.hidden)
+                        ToolbarItem(placement: .topBarTrailing) {
+                            HStack(spacing: 0) {
+                                LumenBarButton(title: engine.isTemporary ? "Leave temporary chat" : "Temporary chat",
+                                               symbol: engine.isTemporary ? "eye.slash.fill" : "eye.slash",
+                                               active: engine.isTemporary) {
+                                    if engine.isTemporary { requestNewChat() }
+                                    else { request(.temporary) }
+                                }
+                                .accessibilityIdentifier("newTemporaryChat")
+                                .accessibilityHint("Temporary chats are not added to your conversation history.")
+                                LumenBarButton(title: "New chat", symbol: "square.and.pencil", action: requestNewChat)
+                                    .accessibilityIdentifier("newChat")
+                                    .keyboardShortcut("n", modifiers: .command)
                             }
-                            .tint(engine.isTemporary ? LumenPalette.accent : LumenPalette.muted)
-                            .accessibilityIdentifier("newTemporaryChat")
-                            .accessibilityHint("Temporary chats are not added to your conversation history.")
-                            Button("New chat", systemImage: "square.and.pencil", action: requestNewChat)
-                                .accessibilityIdentifier("newChat")
-                                .keyboardShortcut("n", modifiers: .command)
+                            .padding(.horizontal, 2)
+                            .background { Capsule().fill(.clear).frame(height: 38).glassEffect(.regular, in: .capsule) }
                         }
+                        .sharedBackgroundVisibility(.hidden)
                         ToolbarItem(placement: .principal) {
                             // The model you're talking to, as in the AI apps people know: tap to change it.
                             Button { modelsOpen = true } label: {
-                                HStack(spacing: 4) {
+                                HStack(spacing: 5) {
+                                    if autoModel {
+                                        Image(systemName: "sparkles")
+                                            .font(.footnote.weight(.semibold))
+                                            .foregroundStyle(LumenPalette.accent)
+                                            .accessibilityHidden(true)
+                                    }
                                     Text(modelTitle)
-                                        .font(.headline)
+                                        .font(.system(.body, design: .rounded, weight: .semibold))
                                         .foregroundStyle(LumenPalette.ink)
                                         .lineLimit(1)
                                         .accessibilityIdentifier("compactModelLabel")
                                     Image(systemName: "chevron.down")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.caption2.weight(.bold))
                                         .foregroundStyle(LumenPalette.muted)
                                 }
                                 .frame(minHeight: 44)
@@ -154,24 +169,47 @@ struct RootView: View {
                 .allowsHitTesting(!sidebarOpen)
                 .accessibilityHidden(sidebarOpen)
                 .background(LumenPalette.canvas)
-                .shadow(color: .black.opacity(0.16 * sidebarProgress), radius: 18)
-                .offset(x: width * sidebarProgress)
-
-                if sidebarMounted {
-                    // The visible part of the chat dims, and tapping it closes the sidebar.
-                    Button { setSidebar(false) } label: {
-                        Rectangle()
-                            .fill(.black.opacity(0.22 * sidebarProgress))
-                            .contentShape(Rectangle())
+                .overlay {
+                    if sidebarMounted {
+                        // The chat dims as it moves aside, and tapping what's left of it closes the sidebar.
+                        // Rounded like the screen's corners, with a hairline edge, so the chat reads as a card set
+                        // aside. Drawn as an overlay rather than by clipping the chat, which would cost a frame per step.
+                        Button { setSidebar(false) } label: {
+                            RoundedRectangle(cornerRadius: 44, style: .continuous)
+                                .fill(.black.opacity(0.2 * min(1, sidebarProgress)))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 44, style: .continuous)
+                                        .strokeBorder(LumenPalette.stroke, lineWidth: 1)
+                                        .opacity(min(1, sidebarProgress * 2))
+                                }
+                                .background {
+                                    // Outside the card's corners, the sidebar's own colour (one even-odd shape: cheap).
+                                    CardCorners(radius: 44)
+                                        .fill(LumenPalette.canvas, style: FillStyle(eoFill: true))
+                                        .opacity(min(1, sidebarProgress * 3))
+                                }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(sidebarOpen)
+                        .accessibilityLabel("Close sidebar")
+                        .accessibilityIdentifier("closeSidebar")
                     }
-                    .buttonStyle(.plain)
-                    .frame(width: max(0, geometry.size.width - width * sidebarProgress))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(sidebarOpen)
-                    .accessibilityLabel("Close sidebar")
-                    .accessibilityIdentifier("closeSidebar")
                 }
+                // A soft shade along the chat's edge while the sidebar is out. (A shadow on the whole chat cost a frame
+                // on every step of the slide.)
+                .background(alignment: .leading) {
+                    if sidebarMounted {
+                        LinearGradient(colors: [.black.opacity(0.14 * min(1, sidebarProgress)), .clear], startPoint: .trailing, endPoint: .leading)
+                            .frame(width: 22)
+                            .offset(x: -22)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .offset(x: width * sidebarProgress)
             }
             .simultaneousGesture(sidebarDrag(width: width), isEnabled: path.isEmpty || sidebarOpen)
             .onChange(of: dragging) { _, active in
@@ -250,9 +288,16 @@ struct RootView: View {
         }
     }
 
-    private func setSidebar(_ open: Bool) {
+    /// Opens or closes the sidebar. `velocity` is the finger's speed when it let go (points per second), so a flick
+    /// carries straight on into the spring instead of restarting from rest.
+    private func setSidebar(_ open: Bool, velocity: CGFloat = 0, width: CGFloat = 340) {
         if open { composerFocused = false; sidebarMounted = true; AppDiagnostics.appeared("sidebar") } else { AppDiagnostics.disappeared("sidebar") }
-        let animation: Animation? = reduceMotion ? nil : .interactiveSpring(response: 0.36, dampingFraction: 0.86)
+        let target: CGFloat = open ? 1 : 0
+        let remaining = target - sidebarProgress
+        // The spring's initial velocity is measured in "whole changes per second".
+        let relative = abs(remaining) > 0.02 ? max(-2, min(14, (velocity / max(width, 1)) / remaining)) : 0
+        let animation: Animation? = reduceMotion ? .easeOut(duration: 0.18)
+            : .interpolatingSpring(duration: open ? 0.38 : 0.32, bounce: 0, initialVelocity: relative)
         withAnimation(animation, completionCriteria: .logicallyComplete) {
             sidebarOpen = open
             sidebarProgress = open ? 1 : 0
@@ -279,14 +324,17 @@ struct RootView: View {
                     withTransaction(instant) { sidebarMounted = true }
                 }
                 guard let start = dragStart else { return }
+                let raw = start + dx / max(width, 1)
+                // Past fully open the chat resists, like the end of a scroll, instead of stopping dead.
+                let value = raw > 1 ? 1 + (1 - 1 / ((raw - 1) * 3 + 1)) * 0.05 : max(0, raw)
                 var instant = Transaction(); instant.disablesAnimations = true
-                withTransaction(instant) { sidebarProgress = min(1, max(0, start + dx / max(width, 1))) }
+                withTransaction(instant) { sidebarProgress = value }
             }
             .onEnded { gesture in
                 defer { dragStart = nil; dragDecided = false }
                 guard let start = dragStart else { return }
                 let projected = start + gesture.predictedEndTranslation.width / max(width, 1)
-                setSidebar(projected > 0.5)
+                setSidebar(projected > 0.5, velocity: gesture.velocity.width, width: width)
             }
     }
 
@@ -358,5 +406,15 @@ struct RootView: View {
             engine.selectModel(model)
         } else { engine.clearSelectedModel() }
         if !engine.isTemporary { Task { await sync.loadMessages(chatID: chat.id) } }
+    }
+}
+
+/// The parts of a rectangle outside its rounded corners.
+private struct CardCorners: Shape {
+    let radius: CGFloat
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        path.addRoundedRect(in: rect, cornerSize: CGSize(width: radius, height: radius), style: .continuous)
+        return path
     }
 }

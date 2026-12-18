@@ -1,9 +1,12 @@
 {
-  "title": "Smoother · 0.7.1",
-  "description": "Lumen stutters less, and keeps a private record of slowdowns and failures so problems can be found and fixed.",
+  "title": "Sections · 0.8.0",
+  "description": "Sections for your chats, a new model picker, a smaller version switcher and a smoother sidebar.",
   "notes": [
-    "Smoother while a reply is written and while you type: Lumen no longer re-checks hundreds of models on every update, and saves your chats in the background.",
-    "Opening Lumen is lighter: your chats from the cloud are saved once instead of once per chat, and your keys are read in one go.",
-    "Settings › Diagnostics: Lumen keeps a 7-day record of freezes, stutters, crashes, failed replies and how long each model took. It stays on this iPhone and never includes your messages or keys. Share it from there when something goes wrong."
+    "Sections: make your own (Work, Study, anything), give each a symbol, and move chats in by touch and hold or by dragging. Fold a section away when you don’t need it. They sync with your account.",
+    "A new model picker: Auto at the top, filters for fast, thinking, image-reading, long-memory, web and free models, your recent models, and providers that fold open. Each model shows how quickly it starts answering on this iPhone.",
+    "Versions: after you retry or edit, a small switcher sits right on the message. Step through with the arrows or tap the dots for the list, without a sheet covering the chat.",
+    "The sidebar follows your finger more closely and carries the speed of your swipe when you let go.",
+    "Search, New chat and your account now sit together in a glass strip at the bottom of the sidebar, right under your thumb.",
+    "Smaller, cleaner buttons at the top of the chat."
   ]
 }

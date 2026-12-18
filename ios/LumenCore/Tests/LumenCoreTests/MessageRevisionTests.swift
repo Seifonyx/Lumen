@@ -51,6 +51,19 @@ private actor RevisionClient: AIStreamingClient {
         #expect(engine.pendingMessages[engine.currentConversation.id]?.count == 2)
     }
 
+    @Test func theVersionSwitcherSitsWhereVersionsPartWays() async throws {
+        let (engine, _, _) = fixture()
+        #expect(engine.branchMessageID(for: "source") == nil)
+        await try #require(engine.regenerate(messageID: "a2", apiKey: "fixture")).value
+        let regenerated = engine.currentConversation
+        #expect(engine.branchMessageID(for: regenerated.id) == regenerated.messages[3].id)
+        #expect(engine.branchMessageID(for: "source") == "a2")
+        engine.selectConversation(id: "source")
+        await try #require(engine.editAndResend(messageID: "u1", text: "Different start", apiKey: "fixture")).value
+        #expect(engine.branchMessageID(for: engine.currentConversation.id) == engine.currentConversation.messages[0].id)
+        #expect(engine.branchMessageID(for: "source") == "u1")
+    }
+
     @Test func aRejectedRevisionLeavesTheOriginalAndStartsNoRequest() async {
         let (engine, store, client) = fixture()
         store.failWrites = true

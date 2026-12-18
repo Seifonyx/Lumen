@@ -7,9 +7,12 @@ public struct ChatSnapshot: Codable, Equatable, Sendable {
     public var pendingDeletions: Set<String>
     public var selectedConversationID: String?
     public var pendingMetadata: [String: [ChatMetadataPatch]]?
+    public var sections: [ChatSection]?
     public init(conversations: [Conversation] = [], selectedModel: AIModel? = nil,
                 pendingMessages: [String: Set<String>] = [:], pendingDeletions: Set<String> = [],
-                pendingMetadata: [String: [ChatMetadataPatch]] = [:], selectedConversationID: String? = nil) {
+                pendingMetadata: [String: [ChatMetadataPatch]] = [:], selectedConversationID: String? = nil,
+                sections: [ChatSection] = []) {
+        self.sections = sections.isEmpty ? nil : sections
         self.selectedConversationID = selectedConversationID
         self.conversations = conversations
         self.selectedModel = selectedModel

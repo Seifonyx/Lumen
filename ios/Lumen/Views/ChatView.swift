@@ -41,7 +41,8 @@ struct ChatView: View {
     @State private var stops = 0
     @State private var editingMessage: ChatMessage?
     @State private var previewAttachment: ChatAttachment?
-    @State private var versionPickerOpen = false
+    /// Set while switching versions from the switcher, so the new version opens at the same spot, not at its end.
+    @State private var versionAnchor = false
     @State private var editingAccount = ""
     @State private var editingConversation = ""
     private var versions: [Conversation] { engine.versions(for: engine.currentConversation.id) }
@@ -61,8 +62,23 @@ struct ChatView: View {
     // Split in two so the compiler can type-check it in reasonable time.
     var body: some View { presentations(conversation) }
 
+    /// Where this chat's versions part ways, and the switcher's state there; nil with one version.
+    private var versionChoice: VersionChoice? {
+        let all = versions
+        guard all.count > 1, let branch = engine.branchMessageID(for: engine.currentConversation.id) else { return nil }
+        let index = all.firstIndex { $0.id == engine.currentConversation.id } ?? 0
+        return VersionChoice(messageID: branch, index: index,
+                             names: all.enumerated().map { versionName($0.offset, $0.element) },
+                             disabled: engine.isStreaming) { target in
+            guard all.indices.contains(target), target != index else { return }
+            versionAnchor = true
+            selectVersion(all[target])
+        }
+    }
+
     private var conversation: some View {
-        ScrollViewReader { proxy in
+        let choice = versionChoice
+        return ScrollViewReader { proxy in
             ScrollView {
                 if messages.isEmpty && engine.currentConversation.historyLoaded != false {
                     // At least the visible height (centred), and taller, scrolling, at large text sizes.
@@ -76,12 +92,12 @@ struct ChatView: View {
                             HStack { ProgressView(); Text("Loading conversation…").foregroundStyle(.secondary) }
                         }
                         ForEach(pinIndex.map { Array(messages[..<$0]) } ?? messages) { message in
-                            row(message).id(message.id)
+                            row(message, version: message.id == choice?.messageID ? choice : nil).id(message.id)
                         }
                         if let index = pinIndex {
                             VStack(alignment: .leading, spacing: 26) {
                                 ForEach(Array(messages[index...])) { message in
-                                    row(message).id(message.id)
+                                    row(message, version: message.id == choice?.messageID ? choice : nil).id(message.id)
                                 }
                             }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -201,9 +217,8 @@ struct ChatView: View {
             }
         }
         .sheet(item: $previewAttachment) { AttachmentPreview(file: $0) }
-        .sheet(isPresented: $versionPickerOpen) { versionPicker }
         .onChange(of: engine.accountID) { _, _ in
-            editingMessage = nil; previewAttachment = nil; versionPickerOpen = false
+            editingMessage = nil; previewAttachment = nil; versionAnchor = false
         }
         .onChange(of: engine.currentConversation.id) { _, _ in
             editingMessage = nil; previewAttachment = nil
@@ -214,45 +229,8 @@ struct ChatView: View {
         "Version \(index + 1) · " + (chat.revisionLabel ?? "Original")
     }
 
-    private var versionPicker: some View {
-        NavigationStack {
-            List {
-                ForEach(Array(versions.enumerated()), id: \.element.id) { index, chat in
-                    Button {
-                        versionPickerOpen = false
-                        selectVersion(chat)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Label(versionName(index, chat), systemImage: "clock.arrow.circlepath")
-                                .font(LumenType.row)
-                            Spacer()
-                            if chat.id == engine.currentConversation.id {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(LumenPalette.accent)
-                                    .accessibilityLabel("Selected version")
-                            }
-                        }
-                        .frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("version-" + chat.id)
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(LumenPalette.canvas)
-            .navigationTitle("Versions")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { versionPickerOpen = false }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-
-    private func row(_ message: ChatMessage) -> some View {
-        MessageRow(message: message, canRevise: canRevise,
+    private func row(_ message: ChatMessage, version: VersionChoice?) -> some View {
+        MessageRow(message: message, canRevise: canRevise, version: version,
                    modelName: message.modelID.map { id in connections.model(id: id)?.name ?? id }, edit: {
             editingAccount = engine.accountID
             editingConversation = engine.currentConversation.id
@@ -269,6 +247,16 @@ struct ChatView: View {
     private func conversationChanged(_ proxy: ScrollViewProxy) {
         dictation.stop()
         pinnedID = nil; pinHolds = false; pinScrollPending = false; olderAnchor = nil; loadingOlder = false; atBottom = true
+        // A version picked from the switcher opens where the versions part ways, so the switcher stays under your finger.
+        if versionAnchor, let branch = engine.branchMessageID(for: engine.currentConversation.id) {
+            versionAnchor = false
+            Task { @MainActor in
+                await Task.yield()
+                proxy.scrollTo(branch, anchor: .center)
+            }
+            return
+        }
+        versionAnchor = false
         scrollToEnd(proxy)
     }
 
@@ -331,7 +319,7 @@ struct ChatView: View {
 
     @ViewBuilder private var topBar: some View {
         let older = engine.currentConversation.historyLoaded == true && engine.hasOlderMessages(chatID: engine.currentConversation.id)
-        if versions.count > 1 || older {
+        if older {
             HStack(spacing: 12) {
                 if older {
                     Button("Load earlier messages") {
@@ -345,21 +333,6 @@ struct ChatView: View {
                         .foregroundStyle(.secondary).accessibilityIdentifier("loadedMessageCount")
                 }
                 Spacer(minLength: 0)
-                if versions.count > 1 {
-                    Button {
-                        versionPickerOpen = true
-                    } label: {
-                        Label("Version \((versions.firstIndex { $0.id == engine.currentConversation.id } ?? 0) + 1) of \(versions.count)", systemImage: "clock.arrow.circlepath")
-                            .foregroundStyle(LumenPalette.ink)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 34)
-                            .glassEffect(.regular.interactive(), in: .capsule)
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(engine.isStreaming)
-                    .accessibilityIdentifier("conversationVersions")
-                }
             }
             .font(.caption.weight(.medium))
             .padding(.horizontal, 16)

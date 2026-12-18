@@ -185,3 +185,95 @@ import Testing
         #expect(store.saves == before + 1)
     }
 }
+
+@Suite struct SpeedTests {
+    @Test func autoPicksQuicklyFromHundredsOfModels() {
+        let families = ["llama-3.3-70b-versatile", "gemma-4-31b-it", "qwen3-235b-a22b", "deepseek-r1-distill", "mistral-small-latest", "gpt-oss-120b", "command-r7b"]
+        let providers = ["groq", "gemini", "openrouter", "cloudflare", "huggingface", "cohere"]
+        let models = (0..<300).map { n in
+            AIModel(id: "\(families[n % families.count])-\(n)", name: "Model \(n)", providerId: providers[n % providers.count])
+        }
+        _ = AutoRouter.plan(text: "warm", hasImage: false, conversationCharacters: 0, models: models)
+        let clock = ContinuousClock()
+        let took = clock.measure {
+            for text in ["hi", "Fix this Swift function", "اكتب رسالة", "Prove it step by step"] {
+                _ = AutoRouter.plan(text: text, hasImage: false, conversationCharacters: 2_000, models: models)
+            }
+        }
+        // On the phone this was 104 ms for one message with 200 models, while the keyboard animated.
+        #expect(took < .milliseconds(80), "Four plans over 300 models took \(took)")
+    }
+
+    @Test func markdownIsParsedOncePerText() {
+        let text = "# Title\n\n- one\n- two\n\n```swift\nlet x = 1\n```"
+        #expect(MarkdownBlocks.parse(text) == MarkdownBlocks.parseUncached(text))
+        #expect(MarkdownBlocks.parse(text) == MarkdownBlocks.parse(text))
+    }
+}
+
+@MainActor @Suite struct SectionTests {
+    private func engine(_ chats: [Conversation] = []) -> ChatEngine {
+        let store = MemoryConversationStore()
+        store.accounts["device"] = ChatSnapshot(conversations: chats)
+        return ChatEngine(store: store)
+    }
+
+    @Test func sectionsAreMadeRenamedReorderedAndKept() throws {
+        let engine = engine()
+        var sent: [[ChatSection]] = []
+        engine.onSectionsChanged = { sent.append($0) }
+        let work = try #require(engine.addSection(name: "  Work  ", symbol: "briefcase"))
+        let study = try #require(engine.addSection(name: "Study", symbol: "not-a-symbol"))
+        #expect(work.name == "Work")
+        #expect(study.symbol == ChatSection.symbols[0])
+        #expect(engine.addSection(name: "   ") == nil)
+        #expect(engine.addSection(name: String(repeating: "x", count: 41)) == nil)
+        #expect(engine.updateSection(id: work.id, name: "Job", symbol: "house"))
+        #expect(engine.moveSection(id: study.id, by: -1))
+        #expect(engine.sections.map(\.name) == ["Study", "Job"])
+        #expect(!engine.moveSection(id: study.id, by: -1))
+        #expect(sent.count == 4)
+        #expect(sent.last?.map(\.name) == ["Study", "Job"])
+    }
+
+    @Test func chatsMoveIntoSectionsAndLeaveWhenTheSectionGoes() throws {
+        let chat = Conversation(title: "Plan", messages: [ChatMessage(role: .user, content: "hi")])
+        let engine = engine([chat])
+        let section = try #require(engine.addSection(name: "Trips", symbol: "airplane"))
+        #expect(engine.moveConversation(id: chat.id, toSection: section.id))
+        #expect(engine.savedConversations.first { $0.id == chat.id }?.sectionId == section.id)
+        #expect(!engine.moveConversation(id: chat.id, toSection: "missing"))
+        let grouped = SectionCodec.group(engine.historyConversations, sections: engine.sections)
+        #expect(grouped.bySection[section.id]?.map(\.id) == [chat.id])
+        #expect(grouped.loose.isEmpty)
+        #expect(engine.deleteSection(id: section.id))
+        #expect(engine.savedConversations.first { $0.id == chat.id }?.sectionId == nil)
+        #expect(engine.sections.isEmpty)
+    }
+
+    @Test func sectionsSyncThroughTheAccountAndChatDocuments() throws {
+        let section = ChatSection(id: "s1", name: "Work", symbol: "briefcase", createdAt: Date(timeIntervalSince1970: 10))
+        let decoded = SectionCodec.sections(from: SectionCodec.fields([section]) + [["id": "s1", "name": "Duplicate"], ["name": "No id"]])
+        #expect(decoded == [section])
+        #expect(SectionCodec.sections(from: nil) == nil)
+        var patch = ChatMetadataPatch(section: SectionAssignment(sectionID: "s1"))
+        let remote: [String: Any] = ["title": "x", "rev": 1.0, "updatedAt": 1.0, "ids": [String]()]
+        #expect(try WebChatCodec.metadataPatch(patch, remote: remote)["nativeSection"] as? String == "s1")
+        patch = ChatMetadataPatch(section: SectionAssignment(sectionID: nil))
+        #expect(try WebChatCodec.metadataPatch(patch, remote: remote)["nativeSection"] is NSNull)
+        let chat = try WebChatCodec.conversation(id: "c", fields: ["title": "x", "nativeSection": "s1"])
+        #expect(chat.sectionId == "s1")
+    }
+
+    @Test func sectionsSurviveRelaunch() throws {
+        let store = MemoryConversationStore()
+        let first = ChatEngine(store: store)
+        _ = first.addSection(name: "Kept")
+        let snapshot = try #require(store.accounts["device"])
+        store.accounts["device"] = try JSONDecoder().decode(ChatSnapshot.self, from: JSONEncoder().encode(snapshot))
+        let second = ChatEngine(store: store)
+        #expect(second.sections.map(\.name) == ["Kept"])
+        second.switchAccount(to: "other")
+        #expect(second.sections.isEmpty)
+    }
+}

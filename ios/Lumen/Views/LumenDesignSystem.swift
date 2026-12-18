@@ -120,3 +120,79 @@ struct LumenSectionHeader: View {
             .accessibilityAddTraits(.isHeader)
     }
 }
+
+/// A compact bar control: a small symbol with a full 44-point touch area. The glass behind it is drawn by the
+/// group it sits in, so a pair of controls shares one capsule. `active` fills it, for a mode that is on.
+struct LumenBarButton: View {
+    let title: String
+    let symbol: String
+    var active = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(.subheadline, weight: .semibold))
+                .imageScale(.medium)
+                .foregroundStyle(active ? LumenPalette.accentOnFill : LumenPalette.ink)
+                .frame(width: 30, height: 30)
+                .background {
+                    Circle().fill(LumenPalette.accent).opacity(active ? 1 : 0)
+                }
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(LumenPressStyle())
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// Shrinks a little under the finger, then springs back.
+struct LumenPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.88 : 1)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(.spring(duration: 0.22, bounce: 0.25), value: configuration.isPressed)
+    }
+}
+
+/// A provider's mark: its initials on a tile in a colour of its own, so a long model list can be scanned by
+/// provider at a glance. The colour comes from the provider's id, so it is the same everywhere and every launch.
+struct ProviderMark: View {
+    let id: String
+    let name: String
+    var size: CGFloat = 28
+
+    private var initials: String {
+        let words = name.split { !$0.isLetter && !$0.isNumber }
+        let letters = words.count > 1 ? words.prefix(2).compactMap(\.first) : Array(name.prefix(2))
+        return String(letters).uppercased()
+    }
+    private var hue: Double {
+        // FNV-1a, so every provider keeps its colour.
+        var hash: UInt32 = 2_166_136_261
+        for byte in id.utf8 { hash = (hash ^ UInt32(byte)) &* 16_777_619 }
+        return Double(hash % 360) / 360
+    }
+
+    var body: some View {
+        let hue = self.hue
+        Text(initials)
+            .font(.system(size: size * 0.4, weight: .bold, design: .rounded))
+            .foregroundStyle(Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark ? UIColor(hue: hue, saturation: 0.35, brightness: 0.98, alpha: 1)
+                    : UIColor(hue: hue, saturation: 0.8, brightness: 0.42, alpha: 1)
+            }))
+            .frame(width: size, height: size)
+            .background(Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark ? UIColor(hue: hue, saturation: 0.5, brightness: 0.32, alpha: 1)
+                    : UIColor(hue: hue, saturation: 0.22, brightness: 0.95, alpha: 1)
+            }), in: .rect(cornerRadius: size * 0.3, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}

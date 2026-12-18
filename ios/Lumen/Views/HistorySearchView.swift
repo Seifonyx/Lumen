@@ -8,8 +8,27 @@ struct ConversationActions: View {
     var projects: [LumenProject] = []
     let rename: () -> Void
     let delete: () -> Void
+    /// Makes a new section and moves this chat into it; nil where sections aren't offered.
+    var newSection: (() -> Void)? = nil
     var body: some View {
         Button("Rename", systemImage: "pencil", action: rename)
+        if let newSection {
+            Menu("Move to section", systemImage: "square.stack") {
+                ForEach(engine.sections) { section in
+                    Button(section.name, systemImage: chat.sectionId == section.id ? "checkmark" : section.symbol) {
+                        _ = engine.moveConversation(id: chat.id, toSection: section.id)
+                    }
+                    .disabled(chat.sectionId == section.id)
+                }
+                Button("New section…", systemImage: "plus", action: newSection)
+                if chat.sectionId != nil, engine.sections.contains(where: { $0.id == chat.sectionId }) {
+                    Divider()
+                    Button("Remove from section", systemImage: "minus.circle") {
+                        _ = engine.moveConversation(id: chat.id, toSection: nil)
+                    }
+                }
+            }
+        }
         if !projects.isEmpty {
             Menu("Move to project", systemImage: "folder") {
                 ForEach(projects) { project in

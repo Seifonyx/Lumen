@@ -74,11 +74,16 @@ def main():
                 f'Source: `{commit}`' +
                 (f' (tested as `{manifest["sourceCommit"]}`)' if commit != manifest['sourceCommit'] else '') + '\n' +
                 f'IPA SHA-256: `{manifest["sha256"]}`\n\n'
-                'Install Lumen.ipa with SideStore. Simulator captures are in native-screenshots.zip.\n')
-            screenshots_zip = args.artifacts / 'native-screenshots.zip'
-            import shutil
-            shutil.make_archive(str(screenshots_zip.with_suffix('')), 'zip', args.artifacts / 'screenshots')
-            gh('release', 'create', tag, str(ipa), str(manifest_file), str(screenshots_zip),
+                'Install Lumen.ipa with SideStore.' +
+                (' Simulator captures are in native-screenshots.zip.' if (args.artifacts / 'screenshots').is_dir() else '') + '\n')
+            assets = [str(ipa), str(manifest_file)]
+            # A release published before the iPhone UI shards finish has no captures; they stay on the run.
+            if (args.artifacts / 'screenshots').is_dir():
+                screenshots_zip = args.artifacts / 'native-screenshots.zip'
+                import shutil
+                shutil.make_archive(str(screenshots_zip.with_suffix('')), 'zip', args.artifacts / 'screenshots')
+                assets.append(str(screenshots_zip))
+            gh('release', 'create', tag, *assets,
                '--repo', repository, '--target', commit,
                '--title', f'Lumen iOS {manifest["version"]} · {release_notes["title"]}',
                '--notes-file', str(notes), '--prerelease', '--latest=false')

@@ -67,6 +67,43 @@ class ArtifactCollectionTests(unittest.TestCase):
                 self.assertTrue((self.destination / f'logs/{profile}/{shard}/connected-roundtrip.json').exists())
         self.assertEqual(len(json.loads((self.destination / 'qa-devices.json').read_text())), 4)
 
+    def collect_release(self):
+        spec = importlib.util.spec_from_file_location('native_collect', SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.collect_release(self.source, self.destination, self.sha)
+
+    def test_a_release_needs_only_the_checked_ipa(self):
+        import shutil
+        for profile in ('compact', 'regular'):
+            for shard in ('sync', 'features'):
+                shutil.rmtree(self.source / f'native-ios-{self.sha}-{profile}-{shard}')
+        self.collect_release()
+        manifest = json.loads((self.destination / 'release/build-manifest.json').read_text())
+        self.assertEqual(hashlib.sha256((self.destination / 'release/Lumen.ipa').read_bytes()).hexdigest(), manifest['sha256'])
+        self.assertTrue((self.destination / 'logs/release/device-build.log').exists())
+        self.assertFalse((self.destination / 'screenshots').exists())
+
+    def test_a_release_still_rejects_a_corrupted_or_foreign_ipa(self):
+        (self.source / f'native-ios-{self.sha}-release/release/Lumen.ipa').write_bytes(b'changed')
+        with self.assertRaises(ValueError):
+            self.collect_release()
+
+    def test_a_routine_run_needs_each_ui_group_once_on_one_iphone_size(self):
+        import shutil
+        spec = importlib.util.spec_from_file_location('native_collect', SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        shutil.rmtree(self.source / f'native-ios-{self.sha}-compact-features')
+        shutil.rmtree(self.source / f'native-ios-{self.sha}-regular-sync')
+        module.collect(self.source, self.destination, self.sha, module.SPLIT_PAIRS)
+        self.assertEqual(len(json.loads((self.destination / 'qa-devices.json').read_text())), 2)
+        # ...but still both groups: a split run missing one is rejected.
+        shutil.rmtree(self.destination)
+        shutil.rmtree(self.source / f'native-ios-{self.sha}-regular-features')
+        with self.assertRaisesRegex(ValueError, 'Missing verified'):
+            module.collect(self.source, self.destination, self.sha, module.SPLIT_PAIRS)
+
     def test_rejects_a_mismatched_source(self):
         path = self.source / f'native-ios-{self.sha}-release/release/build-manifest.json'
         manifest = json.loads(path.read_text())

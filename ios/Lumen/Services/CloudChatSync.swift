@@ -150,7 +150,9 @@ import LumenCore
                 self.engine.memories = memories
             }
         }
-        engine.onSectionsChanged = { [weak self] sections in self?.saveSections(sections) }
+        engine.onSectionsChanged = { [weak self] sections in
+            Task { @MainActor [weak self] in self?.saveSections(sections) }
+        }
         engine.onMemoryOperations = { [weak self] operations, chatID, projectID in
             Task { @MainActor [weak self] in await self?.apply(operations, chatID: chatID, projectID: projectID) }
         }

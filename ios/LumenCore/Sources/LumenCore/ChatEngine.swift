@@ -582,8 +582,11 @@ public struct HistoryLoadTicket: Sendable {
             running[id] = RunningAttempt(attempt: attempt, task: task, started: now, deadline: now + firstWordLimit(attempt.model),
                                          hedgeAt: auto ? now + hedgeDelay(attempt.model) : nil)
         }
+        // Plain loops, not closures: the release compiler treats closures over these locals as sending them.
         func usable(_ attempt: ReplyAttempt) -> Bool {
-            !deadProviders.contains(attempt.model.providerId) && !failures.contains { $0.model == attempt.model }
+            if deadProviders.contains(attempt.model.providerId) { return false }
+            for failure in failures where failure.model == attempt.model { return false }
+            return true
         }
         func launchNext() -> Bool {
             while let next = queue.popFirst() {
@@ -595,9 +598,13 @@ public struct HistoryLoadTicket: Sendable {
         /// A free backup from a provider not already running, for racing a slow start.
         func launchHedge() {
             let busy = Set(running.values.map(\.attempt.model.providerId))
-            guard launched < timings.maxAttempts,
-                  let index = queue.firstIndex(where: { usable($0) && $0.model.provider?.freeTier == true && !busy.contains($0.model.providerId) })
-            else { return }
+            guard launched < timings.maxAttempts else { return }
+            var pick: Int?
+            for index in queue.indices {
+                let candidate = queue[index]
+                if usable(candidate) && candidate.model.provider?.freeTier == true && !busy.contains(candidate.model.providerId) { pick = index; break }
+            }
+            guard let index = pick else { return }
             let attempt = queue.remove(at: index)
             hedged = true
             launch(attempt)

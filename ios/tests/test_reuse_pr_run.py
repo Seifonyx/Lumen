@@ -26,6 +26,28 @@ class ReusePullRequestRunTests(unittest.TestCase):
         self.assertEqual(choose_run(runs, lambda i: artifacts.get(i, [])), (1, 'verified-native-ios-aaa'))
         self.assertIsNone(choose_run(runs[1:2], lambda i: []))
 
+    def test_publishes_once_the_release_check_passes_while_ui_shards_still_run(self):
+        runs = [{'id': 5, 'run_number': 20, 'event': 'pull_request', 'status': 'in_progress', 'conclusion': None}]
+        artifacts = {5: [{'name': 'verified-native-ios-ccc'}]}
+        passed = {5: [{'name': 'Verify the release IPA', 'conclusion': 'success'},
+                      {'name': 'iPhone compact / sync UI and Firebase', 'conclusion': None}]}
+        self.assertEqual(choose_run(runs, artifacts.get, passed.get, full=False), (5, 'verified-native-ios-ccc'))
+        # A big redesign (labelled full-tests) waits for every UI shard.
+        self.assertIsNone(choose_run(runs, artifacts.get, passed.get, full=True))
+        # The release check has not passed yet.
+        pending = {5: [{'name': 'Verify the release IPA', 'conclusion': None}]}
+        self.assertIsNone(choose_run(runs, artifacts.get, pending.get, full=False))
+
+    def test_never_publishes_a_run_with_a_failed_job(self):
+        artifacts = {5: [{'name': 'verified-native-ios-ccc'}]}
+        running = [{'id': 5, 'run_number': 20, 'event': 'pull_request', 'status': 'in_progress', 'conclusion': None}]
+        failed_shard = {5: [{'name': 'Verify the release IPA', 'conclusion': 'success'},
+                            {'name': 'iPhone regular / features UI and Firebase', 'conclusion': 'failure'}]}
+        self.assertIsNone(choose_run(running, artifacts.get, failed_shard.get, full=False))
+        finished = [{'id': 5, 'run_number': 20, 'event': 'pull_request', 'status': 'completed', 'conclusion': 'failure'}]
+        passed = {5: [{'name': 'Verify the release IPA', 'conclusion': 'success'}]}
+        self.assertIsNone(choose_run(finished, artifacts.get, passed.get, full=False))
+
 
 if __name__ == '__main__':
     unittest.main()

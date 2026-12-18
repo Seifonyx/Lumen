@@ -13,6 +13,19 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
+- **In progress: 0.8.0 "Sections", PR #175 (branch `native/look-0.8.0`, stacked on 0.7.2, PR #174).** This is the owner's redesign list from 2026-12-18.
+  - **Done:**
+    - Sections (`Sections.swift`, `SectionViews.swift`, the sidebar).
+    - The model picker, rebuilt in `WorkspaceView.swift`.
+    - The inline `VersionSwitcher`; the versions sheet is gone.
+    - Sidebar motion, in `RootView.setSidebar` and the drag.
+    - Compact `LumenBarButton` toolbar buttons, using `.sharedBackgroundVisibility(.hidden)`.
+  - **Sync:** the sections list is `nativeSections` on `modelRouter/{uid}` (mergeFields only). A chat's section is `nativeSection` on its chat document, sent through the metadata outbox. Firestore rules are unchanged.
+  - **Waiting on the owner:** a reference screenshot for the sidebar's Search and New chat. They asked for something original, not a copy of Claude.
+  - **Not verified yet:**
+    - The app has not been compiled; only CI can build it. Watch it for iOS 26 API errors.
+    - On the phone: sidebar feel, and the stutter log after 0.7.2.
+  - **Next:** merge #174 once green. Fix any CI failures on #175, merge it, publish, then pull the diagnostics log again.
 - **In progress: 0.7.2, branch `native/smoother-0.7.2`, with fixes from the first real diagnostics** (pulled over USB 2026-12-18 from 0.7.1: 70 events, one session).
   - **What the log showed:**
     - No freezes over 250 ms.

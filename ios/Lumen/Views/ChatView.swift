@@ -197,6 +197,22 @@ struct ChatView: View {
             .padding(.top, 6)
             // Above the tab bar when it's there (it brings its own spacing).
             .padding(.bottom, tabBarRoom > 0 ? tabBarRoom : 8)
+            .background(alignment: .bottom) {
+                // With the tab bar here, the page's colour from halfway down the message box to the screen's
+                // edge: the conversation scrolls away behind the box and the tabs, and the box keeps its whole
+                // outline and shadow (the tab bar leaves this page's backdrop to it).
+                if tabBarRoom > 0 {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [LumenPalette.canvas.opacity(0), LumenPalette.canvas], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 24)
+                        LumenPalette.canvas
+                    }
+                    .frame(height: tabBarRoom + 64)
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
         }
         .overlay(alignment: .top) {
             if memoryNoticeVisible {
@@ -413,8 +429,8 @@ struct ChatView: View {
                 .font(.body)
                 .focused(focused)
                 .onChange(of: focused.wrappedValue) { _, isFocused in if isFocused { warmConnections() } }
-                .padding(.horizontal, 10)
-                .padding(.top, 10)
+                .padding(.horizontal, 8)
+                .padding(.top, 12)
                 .padding(.bottom, 4)
                 .accessibilityLabel("Message Lumen")
                 .accessibilityIdentifier("messageComposer")
@@ -459,8 +475,10 @@ struct ChatView: View {
                 .accessibilityIdentifier("sendMessage")
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.bottom, 4)
+        // The round buttons sit 12 points in from the box's edge on every side, the same as its corners curve
+        // around them (30 = 18 + 12), so they rest inside the box instead of pressing on its outline.
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
         .background { ComposerSurface() }
     }
 
@@ -634,7 +652,7 @@ struct ChatView: View {
 private struct ComposerSurface: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
         shape
             .fill(LinearGradient(colors: [LumenPalette.composerTop, LumenPalette.composerBottom], startPoint: .top, endPoint: .bottom))
             .overlay(shape.strokeBorder(LumenPalette.composerStroke, lineWidth: 1))

@@ -44,6 +44,9 @@ struct LumenTabBar: View {
 
     @Binding var selection: LumenTab
     var shortcuts: (LumenTab) -> [LumenTabShortcut] = { _ in [] }
+    /// Whether the row brings the page's colour under it. The chat draws its own, behind the message box, so the
+    /// row's fade never lies over the box's lower edge.
+    var backdrop = true
     /// The open tab tapped again: back to its first page, as tab bars do.
     var reselect: (LumenTab) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -90,14 +93,14 @@ struct LumenTabBar: View {
         .background {
             // The page's own colour under the row, fading in just above it, so a list scrolls away behind it
             // rather than under the icons.
-            VStack(spacing: 0) {
+            if backdrop { VStack(spacing: 0) {
                 LinearGradient(colors: [LumenPalette.canvas.opacity(0), LumenPalette.canvas], startPoint: .top, endPoint: .bottom)
                     .frame(height: 14)
                 LumenPalette.canvas
             }
             .padding(.top, -14)
             .ignoresSafeArea(edges: .bottom)
-            .allowsHitTesting(false)
+            .allowsHitTesting(false) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tabBar")

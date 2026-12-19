@@ -343,6 +343,9 @@ final class LumenUITests: XCTestCase {
             XCTAssertTrue(app.buttons["attachFile"].exists)
             XCTAssertTrue(app.buttons["sendMessage"].exists)
             XCTAssertTrue(app.buttons["chooseModel"].exists)
+            // The whole message box stays clear of the tabs under it.
+            XCTAssertLessThanOrEqual(app.buttons["sendMessage"].frame.maxY, app.buttons["tab-chat"].frame.minY - 6,
+                                     "The message box must sit above the tab bar")
             capture("chat-\(theme.lowercased())")
             composer.tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))

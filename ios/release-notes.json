@@ -1,14 +1,8 @@
 {
-  "title": "Layouts · 0.10.0",
-  "description": "Choose what answers from the message box, and make layouts: your own models in order, with fallbacks.",
+  "title": "Message box fixes · 0.10.1",
+  "description": "The message box shows its whole outline above the tabs, and its buttons sit further in from its edges.",
   "notes": [
-    "The message box is a solid bar now, not glass: what you write on top, and +, the model, the microphone and Send under it.",
-    "What answers sits beside the +. Tap it for the model tray, which opens halfway with everything most messages need.",
-    "Layouts: pick models in the order to try them. If the first hasn't started after a few seconds, the next one starts too, and whichever speaks first answers.",
-    "A layout also moves on when a model fails or hits a limit. You can turn that off.",
-    "Each reply from a layout says which of its models answered, and why it moved on.",
-    "The tray shows Auto and your layouts as cards, then your models: the one in use, your favourites and recent ones.",
-    "Pull the tray up for every model, by provider. Search is at its foot; the filter is top left and Connect a provider top right.",
-    "The top bar shows the chat's name."
+    "The bottom of the message box no longer fades away behind the tabs: you see its full rounded outline and shadow.",
+    "The +, the model, the microphone and Send sit further in from the box's edges, with the corners curving evenly around them."
   ]
 }

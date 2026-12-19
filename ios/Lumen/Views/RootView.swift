@@ -183,7 +183,7 @@ struct RootView: View {
                 .environment(\.lumenTabBarRoom, showsTabBar ? LumenTabBar.room : 0)
                 .overlay(alignment: .bottom) {
                     if showsTabBar {
-                        LumenTabBar(selection: $tab, shortcuts: shortcuts) { tab in
+                        LumenTabBar(selection: $tab, shortcuts: shortcuts, backdrop: tab != .chat) { tab in
                             switch tab {
                             case .chat: path.removeAll()
                             case .projects: projectPath.removeAll()

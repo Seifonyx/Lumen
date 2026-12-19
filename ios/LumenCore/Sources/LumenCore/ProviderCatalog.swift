@@ -89,7 +89,7 @@ public struct ProviderCatalog: Sendable {
         let models = items.compactMap { Self.model($0, provider: provider, endpoint: endpoint) }
         guard !models.isEmpty else { throw ProviderRequestError.emptyResponse }
         var seen = Set<String>()
-        return models.filter { seen.insert($0.id).inserted }
+        return ModelLineup.current(models.filter { seen.insert($0.id).inserted })
             .sorted { ($0.created ?? 0, $1.name) > ($1.created ?? 0, $0.name) }
     }
 

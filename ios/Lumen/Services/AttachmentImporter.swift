@@ -14,6 +14,27 @@ enum AttachmentImporter {
         guard (values.fileSize ?? Int.max) <= 15_000_000 else { throw AttachmentError.tooLarge }
         return try fromData(Data(contentsOf: url), name: url.lastPathComponent, type: UTType(filenameExtension: url.pathExtension))
     }
+    /// The text of a PDF or text file, for a project's files (larger than a message's attachment).
+    static func text(of url: URL) throws -> String {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard values.isRegularFile == true else { throw AttachmentError.invalid }
+        guard (values.fileSize ?? Int.max) <= 30_000_000 else { throw AttachmentError.tooLarge }
+        return try text(Data(contentsOf: url), name: url.lastPathComponent, type: UTType(filenameExtension: url.pathExtension), pages: 1_000)
+    }
+
+    private static func text(_ data: Data, name: String, type: UTType?, pages: Int) throws -> String {
+        if type?.conforms(to: .pdf) == true {
+            guard let pdf = PDFDocument(data: data), !pdf.isLocked, pdf.pageCount <= pages else { throw AttachmentError.unsupported }
+            return pdf.string ?? ""
+        }
+        let extensions = Set(["txt","md","markdown","csv","tsv","json","html","xml","js","jsx","ts","tsx","py","java","c","cpp","h","go","rs","rb","php","sql","css","log","yaml","yml","toml","sh"])
+        guard type?.conforms(to: .text) == true || extensions.contains((name as NSString).pathExtension.lowercased()) else { throw AttachmentError.unsupported }
+        guard !data.contains(0), let string = String(data: data, encoding: .utf8) else { throw AttachmentError.invalid }
+        return string
+    }
+
     static func fromData(_ data: Data, name: String, type: UTType?) throws -> ChatAttachment {
         guard data.count <= 15_000_000 else { throw AttachmentError.tooLarge }
         if type?.conforms(to: .image) == true {
@@ -40,16 +61,7 @@ enum AttachmentImporter {
             }
             throw AttachmentError.tooLarge
         }
-        let text: String
-        if type?.conforms(to: .pdf) == true {
-            guard let pdf = PDFDocument(data: data), !pdf.isLocked, pdf.pageCount <= 100 else { throw AttachmentError.unsupported }
-            text = pdf.string ?? ""
-        } else {
-            let extensions = Set(["txt","md","markdown","csv","tsv","json","html","xml","js","jsx","ts","tsx","py","java","c","cpp","h","go","rs","rb","php","sql","css","log","yaml","yml","toml","sh"])
-            guard type?.conforms(to: .text) == true || extensions.contains((name as NSString).pathExtension.lowercased()) else { throw AttachmentError.unsupported }
-            guard !data.contains(0), let string = String(data: data, encoding: .utf8) else { throw AttachmentError.invalid }
-            text = string
-        }
+        let text = try text(data, name: name, type: type, pages: 100)
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AttachmentError.unsupported }
         let file = ChatAttachment(name: type?.conforms(to: .pdf) == true ? ChatAttachment.extractedTextName(name) : String(name.prefix(160)), kind: .text, mime: "text/plain", text: text)
         try file.validate(); return file

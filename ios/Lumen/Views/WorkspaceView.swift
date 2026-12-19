@@ -59,7 +59,7 @@ enum ModelFilter: String, CaseIterable, Identifiable, Hashable {
         case .images: model.supportsImages
         case .long: (model.contextWindow ?? 0) >= 500_000
         case .web: model.search == true
-        case .free: model.provider?.freeTier == true
+        case .free: model.isFree
         }
     }
 }
@@ -69,10 +69,12 @@ struct ModelTraitsLine: View {
     let model: AIModel
     let fast: Bool
     let provider: String?
+    var free = false
     private struct Part: Identifiable { let id: String; let symbol: String? }
     private var parts: [Part] {
         var parts: [Part] = []
         if let provider { parts.append(Part(id: provider, symbol: nil)) }
+        if free { parts.append(Part(id: "Free", symbol: nil)) }
         if model.supportsImages { parts.append(Part(id: "Images", symbol: "photo")) }
         if model.thinks { parts.append(Part(id: "Thinks", symbol: "lightbulb")) }
         if fast { parts.append(Part(id: "Fast", symbol: "bolt")) }
@@ -133,7 +135,7 @@ struct ModelDetailsSheet: View {
                         .font(.system(.title3, design: .rounded, weight: .semibold))
                         .foregroundStyle(LumenPalette.ink)
                         .lineLimit(2)
-                    Text((model.provider?.name ?? model.providerId) + (model.provider?.freeTier == true ? " · free with your key" : ""))
+                    Text((model.provider?.name ?? model.providerId) + (model.isFree ? " · free" : ""))
                         .font(.subheadline)
                         .foregroundStyle(LumenPalette.muted)
                         .lineLimit(1)

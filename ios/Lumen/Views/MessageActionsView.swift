@@ -11,8 +11,11 @@ struct MessageRow: View {
     let edit: () -> Void
     let regenerate: () -> Void
     var openAttachment: ((ChatAttachment) -> Void)? = nil
+    /// A picture a reply made, read from this iPhone's copy.
+    var madeImage: ((ChatAttachment) -> UIImage?)? = nil
     @State private var copied = false
     @State private var copies = 0
+    @State private var sourcesShown: SourcesTarget?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(ReadAloud.self) private var readAloud
     private var reading: Bool { readAloud.speakingID == message.id }
@@ -23,7 +26,9 @@ struct MessageRow: View {
         // Your messages sit in a bubble on the right; replies read as a page across the full width,
         // with their actions underneath once they finish (as in the AI apps people already know).
         VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
-            if let files = message.attachments, !files.isEmpty {
+            if !isUser, let files = message.attachments, let file = files.first, file.kind == .image, let image = madeImage?(file) {
+                MadeImage(image: image, name: message.imagePrompt ?? file.name)
+            } else if let files = message.attachments, !files.isEmpty {
                 ForEach(files) { file in
                     Button { openAttachment?(file) } label: {
                         Label(file.name, systemImage: file.kind == .image ? "photo" : "doc")
@@ -40,6 +45,9 @@ struct MessageRow: View {
                 ForEach(Array(names.enumerated()), id: \.offset) { _, name in
                     Label(name, systemImage: "doc").font(.footnote).foregroundStyle(.secondary)
                 }
+            }
+            if !isUser, let research = message.research {
+                ResearchCard(progress: research, active: message.status == .streaming)
             }
             if !isUser, let thinking = message.thinking, !thinking.isEmpty {
                 ThinkingSection(text: thinking, active: message.status == .streaming && message.content.isEmpty)
@@ -58,7 +66,11 @@ struct MessageRow: View {
                     }
                 }
             } else if message.content.isEmpty && message.status == .streaming {
-                if message.thinking?.isEmpty != false {
+                if let activity = message.activity {
+                    ReplyActivityRow(activity: activity)
+                } else if let phase = message.research?.phase, phase == .planning || phase == .searching {
+                    EmptyView()
+                } else if message.thinking?.isEmpty != false {
                     Image(systemName: "circle.fill")
                         .font(.caption)
                         .foregroundStyle(LumenPalette.ink)
@@ -68,7 +80,21 @@ struct MessageRow: View {
                 }
             } else {
                 // A reply's memory lines are hidden even while they are being written.
-                MessageContent(text: message.status == .streaming ? MemoryRules.hidingLines(message.content) : message.content)
+                MessageContent(text: message.status == .streaming ? MemoryRules.hidingLines(message.content) : message.content,
+                               sources: message.sources?.count ?? 0)
+                    .environment(\.openURL, OpenURLAction { url in
+                        guard url.scheme == "lumen-cite", let sources = message.sources else { return .systemAction }
+                        let n = Int(url.absoluteString.dropFirst("lumen-cite:".count)) ?? 1
+                        sourcesShown = SourcesTarget(sources: sources, highlight: n - 1)
+                        return .handled
+                    })
+            }
+            if !isUser, let sources = message.sources, !sources.isEmpty, !message.content.isEmpty {
+                SourcesPill(sources: sources) { sourcesShown = SourcesTarget(sources: sources) }
+                    .padding(.top, 4)
+            }
+            if !isUser, let knowledge = message.knowledgeSources, !knowledge.isEmpty, !message.content.isEmpty {
+                KnowledgePill(sources: knowledge)
             }
             if case .error(let error) = message.status {
                 Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.secondary)
@@ -101,6 +127,7 @@ struct MessageRow: View {
             }
         }
         .sensoryFeedback(.success, trigger: copies)
+        .sheet(item: $sourcesShown) { SourcesSheet(target: $0) }
         .accessibilityIdentifier(message.role.rawValue + "Message")
     }
 
@@ -153,7 +180,7 @@ struct MessageRow: View {
 }
 
 /// Quiet icon actions under a message, each with a full 44 pt target.
-private struct MessageActionButtonStyle: ButtonStyle {
+struct MessageActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 44

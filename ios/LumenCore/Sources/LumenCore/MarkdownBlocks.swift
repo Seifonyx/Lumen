@@ -78,7 +78,9 @@ public enum MarkdownBlocks {
                 var closed = false
                 index += 1
                 while index < lines.count {
-                    if lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(fence) { closed = true; index += 1; break }
+                    // Closed by a line of the same fence (or longer) and nothing else, so a ```` file can hold ``` blocks.
+                    let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                    if candidate.hasPrefix(fence), candidate.allSatisfy({ $0 == fence.first }) { closed = true; index += 1; break }
                     code.append(lines[index])
                     index += 1
                 }
@@ -136,8 +138,10 @@ public enum MarkdownBlocks {
     }
 
     private static func fenceMarker(_ line: String) -> String? {
-        if line.hasPrefix("```") { return "```" }
-        if line.hasPrefix("~~~") { return "~~~" }
+        for mark: Character in ["`", "~"] {
+            let run = line.prefix { $0 == mark }
+            if run.count >= 3 { return String(run) }
+        }
         return nil
     }
 

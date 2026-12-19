@@ -13,6 +13,8 @@ public struct RouteTask: Equatable, Sendable {
     public var speed = false
     /// "in depth", "carefully", "best": the person asked for the strongest answer.
     public var quality = false
+    /// Needs the present: news, prices, scores, anything "latest". Gemini searches Google for it.
+    public var search = false
 }
 
 /// How long a reply may take to start, by the kind of message: a greeting should start at once, a proof may think.
@@ -55,7 +57,8 @@ public enum AutoRouter {
         task.long = conversationCharacters > 120_000
         task.speed = has(["quick", "quickly", "briefly", "short answer", "one word", "tl;dr", "fast", "بسرعة", "باختصار"])
         task.quality = has(["in depth", "in-depth", "carefully", "thorough", "detailed", "best possible", "really think", "بالتفصيل"])
-        task.quick = !task.image && !task.code && !task.reasoning && !task.writing && !task.long && !task.quality && text.count < 280
+        task.search = WebIntent.needsSearch(text)
+        task.quick = !task.search && !task.image && !task.code && !task.reasoning && !task.writing && !task.long && !task.quality && text.count < 280
         return task
     }
 
@@ -105,6 +108,7 @@ public enum AutoRouter {
         if task.image { s += t.vision ? 4 : -50 }
         if task.code { s += (t.coder ? 0.8 : 0) + t.codes * 1.5 + (t.gemini ? 0.5 : 0) }
         if task.reasoning { s += t.thinks ? 3 : 0 }
+        if task.search { s += t.gemini ? 4 : 0 }
         if task.arabic { s += t.languages * 2 }
         if task.long { s += (t.context ?? 0) >= 500_000 ? 3 : (t.context ?? 0) >= 200_000 ? 1 : 0 }
         if task.writing { s += (t.power >= 2 ? 1 : 0) + t.languages * (task.arabic ? 1.5 : 0.5) }
@@ -184,6 +188,7 @@ public enum AutoRouter {
         let t = chosen.traits
         let reason: String
         if task.image { reason = "reads images" }
+        else if task.search && t.gemini { reason = "needs fresh facts" }
         else if task.long && (t.context ?? 0) >= 200_000 { reason = "handles long conversations" }
         else if task.code && (t.codes >= 0.6 || t.gemini) { reason = "good at code" }
         else if task.reasoning && t.thinks { reason = "thinks step by step" }

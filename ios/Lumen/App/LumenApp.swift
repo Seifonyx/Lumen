@@ -37,6 +37,7 @@ import GoogleSignIn
                      connections: runtime.connections, sync: runtime.sync)
                 .environment(runtime.dictation)
                 .environment(runtime.readAloud)
+                .environment(\.knowledge, runtime.knowledge)
                 .environment(runtime.notifier)
                 .environment(runtime.updater)
                 .environment(LumenRequests.shared)

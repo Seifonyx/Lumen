@@ -63,6 +63,8 @@ public struct ModelHealthSnapshot: Sendable, Equatable {
     public var reliability: [String: Double] = [:]
     public var coolingModels: [String: Date] = [:]
     public var coolingProviders: [String: Date] = [:]
+    /// Models the provider said no longer exist (or aren't offered to this key): hidden from the list for a week.
+    public var unavailable: Set<String> = []
     public init() {}
     public static let empty = ModelHealthSnapshot()
 
@@ -99,21 +101,24 @@ public struct FileModelHealthStore: ModelHealthStore {
 @MainActor public final class ModelHealth {
     private struct Timing: Codable { var seconds: Double; var count: Int; var at: Date }
     private struct Record: Codable { var ok: Double; var n: Double; var at: Date }
-    private struct Saved: Codable { var timings: [String: Timing]; var records: [String: Record] }
+    private struct Saved: Codable { var timings: [String: Timing]; var records: [String: Record]; var unavailable: [String: Date]? }
 
     private var timings: [String: Timing] = [:]
     private var records: [String: Record] = [:]
     private var coolingModels: [String: Date] = [:]
     private var coolingProviders: [String: Date] = [:]
+    private var unavailable: [String: Date] = [:]
     private let store: (any ModelHealthStore)?
     private static let timingLife: TimeInterval = 3 * 24 * 3600
     private static let halfLife: TimeInterval = 7 * 24 * 3600
+    private static let unavailableLife: TimeInterval = 7 * 24 * 3600
 
     public init(store: (any ModelHealthStore)? = nil) {
         self.store = store
         if let data = store?.load(), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             timings = saved.timings
             records = saved.records
+            unavailable = saved.unavailable ?? [:]
         }
     }
 
@@ -128,6 +133,7 @@ public struct FileModelHealthStore: ModelHealthStore {
         }
         value.coolingModels = coolingModels.filter { $0.value > now }
         value.coolingProviders = coolingProviders.filter { $0.value > now }
+        value.unavailable = Set(unavailable.filter { now.timeIntervalSince($0.value) < Self.unavailableLife }.keys)
         return value
     }
 
@@ -143,6 +149,7 @@ public struct FileModelHealthStore: ModelHealthStore {
     public func noteSuccess(_ model: AIModel, at now: Date = Date()) {
         coolingModels[model.key] = nil
         coolingProviders[model.providerId] = nil
+        if unavailable.removeValue(forKey: model.key) != nil { save() }
         noteOutcome(model, ok: true, at: now)
     }
 
@@ -150,6 +157,13 @@ public struct FileModelHealthStore: ModelHealthStore {
         if failure.cooldown > 0 {
             let until = now.addingTimeInterval(failure.cooldown)
             if failure.affectsWholeProvider { coolingProviders[model.providerId] = until } else { coolingModels[model.key] = until }
+        }
+        if failure == .retired {
+            unavailable[model.key] = now
+            if unavailable.count > 300 {
+                for key in unavailable.sorted(by: { $0.value < $1.value }).prefix(unavailable.count - 300).map(\.key) { unavailable[key] = nil }
+            }
+            save()
         }
         if failure.countsAgainstModel { noteOutcome(model, ok: false, at: now) }
         if failure == .timedOut, let timing = timings[model.key] {
@@ -173,7 +187,7 @@ public struct FileModelHealthStore: ModelHealthStore {
     }
 
     private func save() {
-        guard let store, let data = try? JSONEncoder().encode(Saved(timings: timings, records: records)) else { return }
+        guard let store, let data = try? JSONEncoder().encode(Saved(timings: timings, records: records, unavailable: unavailable)) else { return }
         store.save(data)
     }
 }

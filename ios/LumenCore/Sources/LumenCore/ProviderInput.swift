@@ -2,7 +2,7 @@ import Foundation
 
 /// Provider wire formats are kept separate from transport so attachments can be verified without network calls.
 public enum ProviderInput {
-    public static func body(messages: [ChatMessage], model: AIModel) throws -> [String: Any] {
+    public static func body(messages: [ChatMessage], model: AIModel, tools: ReplyTools = .none) throws -> [String: Any] {
         guard let provider = model.provider else { throw ProviderRequestError.unsupportedProvider(model.providerId) }
         for message in messages {
             for file in message.attachments ?? [] {
@@ -20,12 +20,18 @@ public enum ProviderInput {
         func images(_ message: ChatMessage) -> [ChatAttachment] { (message.attachments ?? []).filter { $0.kind == .image } }
         switch provider.wire {
         case .gemini:
-            var body: [String: Any] = ["contents": conversation.map { message -> [String: Any] in
-                var parts: [[String: Any]] = [["text": text(message)]]
+            let lastUser = conversation.lastIndex { $0.role == .user }
+            let gemini = model.isGemini
+            var body: [String: Any] = ["contents": conversation.enumerated().map { index, message -> [String: Any] in
+                var parts: [[String: Any]] = []
+                // A linked YouTube video, watched with the message it came in.
+                if gemini, index == lastUser, let video = tools.video { parts.append(["fileData": ["fileUri": video.absoluteString]]) }
+                parts.append(["text": text(message)])
                 parts += images(message).map { ["inlineData": ["mimeType": $0.mime, "data": $0.data!.base64EncodedString()]] }
                 return ["role": message.role == .assistant ? "model" : "user", "parts": parts]
             }]
             if !system.isEmpty { body["systemInstruction"] = ["parts": [["text": system]]] }
+            if gemini && tools.search { body["tools"] = [["google_search": [String: Any]()]] }
             // Thinking models send a summary of their reasoning, shown while they think.
             if model.thinks { body["generationConfig"] = ["thinkingConfig": ["includeThoughts": true]] }
             return body

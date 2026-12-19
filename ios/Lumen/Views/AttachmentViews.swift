@@ -10,16 +10,19 @@ struct ComposerAttachments<Field: View, Content: View>: View {
     @State private var photo: PhotosPickerItem?
     @State private var filesOpen = false
     @Binding var importing: Bool
+    /// Deep research for the next message, from the + menu.
+    @Binding var research: Bool
     @State private var error: String?
     @State private var preview: ChatAttachment?
     let field: Field
     let controls: Content
 
-    init(composer: DraftState, engine: ChatEngine, importing: Binding<Bool>,
+    init(composer: DraftState, engine: ChatEngine, importing: Binding<Bool>, research: Binding<Bool>,
          @ViewBuilder field: () -> Field, @ViewBuilder controls: () -> Content) {
         self.composer = composer
         self.engine = engine
         self._importing = importing
+        self._research = research
         self.field = field()
         self.controls = controls()
     }
@@ -29,6 +32,27 @@ struct ComposerAttachments<Field: View, Content: View>: View {
     var body: some View {
         // Two rows: what you attach and write on top, then the tools (+, the model, the microphone and Send).
         VStack(alignment: .leading, spacing: 2) {
+            if research {
+                // What the next message will do, with the way to take it back.
+                HStack(spacing: 2) {
+                    Label("Deep research", systemImage: "binoculars")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(LumenPalette.ink)
+                    Button("Turn off deep research", systemImage: "xmark") { research = false }
+                        .labelStyle(.iconOnly)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(LumenPalette.muted)
+                        .frame(minWidth: 36, minHeight: 36)
+                        .accessibilityIdentifier("researchOff")
+                }
+                .padding(.leading, 12)
+                .background(LumenPalette.control, in: .capsule)
+                .overlay(Capsule().strokeBorder(LumenPalette.controlStroke, lineWidth: 0.5))
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("researchToken")
+            }
             if !composer.attachmentIDs.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
@@ -64,6 +88,9 @@ struct ComposerAttachments<Field: View, Content: View>: View {
                         Label("Choose photo", systemImage: "photo")
                     }
                     Button("Choose file", systemImage: "folder") { filesOpen = true }
+                    Divider()
+                    Toggle(isOn: $research) { Label("Deep research", systemImage: "binoculars") }
+                        .accessibilityIdentifier("deepResearch")
                     #if DEBUG && targetEnvironment(simulator)
                     if DebugIntegration.enabled {
                         Button("Add fixture text") { importFixture(image: false) }.accessibilityIdentifier("attachFixtureText")
@@ -80,7 +107,7 @@ struct ComposerAttachments<Field: View, Content: View>: View {
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Circle())
                 }
-                .accessibilityLabel("Add photos or files")
+                .accessibilityLabel("Add photos, files or deep research")
                 .disabled(!canAttach)
                 .accessibilityIdentifier("attachFile")
                 controls

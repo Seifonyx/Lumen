@@ -65,6 +65,27 @@ public enum WebChatCodec {
             message.modelID = fields["model"] as? String
             message.route = fields["route"] as? String
             message.thinking = fields["thinking"] as? String
+            message.imagePrompt = fields["imagePrompt"] as? String
+            message.knowledgeSources = KnowledgeSource.web(fields["knowledgeSources"])
+            let sources = (fields["sources"] as? [[String: Any]])?.compactMap { item -> WebSource? in
+                guard let url = item["url"] as? String, url.hasPrefix("http") else { return nil }
+                return WebSource(title: (item["title"] as? String) ?? url, url: url)
+            }
+            if let sources, !sources.isEmpty { message.sources = Array(sources.prefix(60)) }
+            if let research = fields["research"] as? [String: Any], let phase = (research["phase"] as? String).flatMap(ResearchProgress.Phase.init) {
+                let steps = (research["steps"] as? [[String: Any]] ?? []).prefix(12).compactMap { step -> ResearchStep? in
+                    guard let query = step["query"] as? String else { return nil }
+                    let found = (step["sources"] as? [[String: Any]])?.compactMap { item -> WebSource? in
+                        guard let url = item["url"] as? String, url.hasPrefix("http") else { return nil }
+                        return WebSource(title: (item["title"] as? String) ?? url, url: url)
+                    }
+                    return ResearchStep(query: query, status: (step["status"] as? String).flatMap(ResearchStep.Status.init) ?? .done, sources: found)
+                }
+                // A web report still being written isn't being written here.
+                message.research = ResearchProgress(phase: [.planning, .searching, .writing].contains(phase) ? .stopped : phase, steps: Array(steps))
+            }
+        } else if role == .user, fields["deepResearch"] as? Bool == true {
+            message.deepResearch = true
         }
         return message
     }
@@ -123,6 +144,18 @@ public enum WebChatCodec {
             if let model = message.modelID ?? chat.selectedModelId, fields["model"] == nil || message.sourceMessageID != nil { fields["model"] = model }
             if let route = message.route { fields["route"] = route }
             if let thinking = message.thinking, !thinking.isEmpty { fields["thinking"] = String(thinking.prefix(60_000)) }
+            if message.deepResearch == true { fields["deepResearch"] = true }
+            if let prompt = message.imagePrompt { fields["imagePrompt"] = String(prompt.prefix(1000)) }
+            if let sources = message.knowledgeSources, !sources.isEmpty { fields["knowledgeSources"] = sources.prefix(6).map(\.webFields) }
+            if let research = message.research {
+                fields["research"] = ["phase": research.phase.rawValue, "steps": research.steps.prefix(12).map { step -> [String: Any] in
+                    ["query": String(step.query.prefix(300)), "status": step.status.rawValue,
+                     "sources": (step.sources ?? []).prefix(12).map { ["title": String($0.title.prefix(300)), "url": String($0.url.prefix(2048))] }]
+                }]
+            }
+            if let sources = message.sources, !sources.isEmpty {
+                fields["sources"] = sources.prefix(60).map { ["title": String($0.title.prefix(300)), "url": String($0.url.prefix(2048))] }
+            }
             if case .error = message.status {} else { fields.removeValue(forKey: "error") }
             if case .error(let error) = message.status { fields["error"] = error }
             if let attachments = message.attachments, !attachments.isEmpty, fields["files"] == nil {

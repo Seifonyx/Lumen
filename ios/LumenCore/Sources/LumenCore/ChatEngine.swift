@@ -47,6 +47,15 @@ public struct HistoryLoadTicket: Sendable {
     @ObservationIgnored public var health: ModelHealth?
     /// How long a reply may take to start before Auto moves on, and when it races a backup.
     @ObservationIgnored public var timings = ReplyTimings()
+    /// Built-in tools: searching the web, reading linked pages and watching linked videos when a message needs it.
+    @ObservationIgnored public var webTools = false
+    /// A connected Gemini model that can search and watch for a model that can't, when there is one.
+    @ObservationIgnored public var webHelper: (@MainActor () -> ReplyAttempt?)?
+    @ObservationIgnored public var linkReader = LinkReader()
+    /// Makes the picture a message asks for, with the image provider you connected. Nil when none is connected.
+    /// The parts of a project's files that fit a question. Nil without project files.
+    @ObservationIgnored public var knowledge: (@Sendable (_ accountID: String, _ projectID: String, _ question: String) async -> [KnowledgeHit])?
+    @ObservationIgnored public var imageMaker: (@MainActor () -> (@Sendable (String) async throws -> ChatAttachment)?)?
     @ObservationIgnored private let client: any AIStreamingClient
     @ObservationIgnored private let attachmentStore: any AttachmentStore
     @ObservationIgnored private var volatileAttachments: [String: ChatAttachment] = [:]
@@ -412,7 +421,7 @@ public struct HistoryLoadTicket: Sendable {
     /// `order` says how to move along its models instead.
     @discardableResult public func submit(prompt: String, attachmentIDs: [String] = [], apiKey: String,
                                           fallbacks: [ReplyAttempt] = [], route: String? = nil, pace: ReplyPace = .normal,
-                                          order: ReplyOrder? = nil) -> Task<Void, Never>? {
+                                          order: ReplyOrder? = nil, research: Bool = false) -> Task<Void, Never>? {
         guard !isStreaming else { return nil }
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachmentIDs.isEmpty else { return nil }
@@ -425,11 +434,16 @@ public struct HistoryLoadTicket: Sendable {
             errorMessage = "Connect this model's provider in Settings › Router before sending."
             return nil
         }
+        if research && !model.isGemini && webHelper?() == nil {
+            errorMessage = "Deep research searches with Gemini. Connect a Gemini key in Providers."
+            return nil
+        }
         let before = currentConversation
         var next = before
         next.selectedModelId = model.id
         next.selectedProviderId = model.providerId
         var user = next.appendUserMessage(text)
+        if research { user.deepResearch = true }
         let files: [ChatAttachment]
         let context: ReplyContext
         do {
@@ -454,6 +468,7 @@ public struct HistoryLoadTicket: Sendable {
         var reply = ChatMessage(role: .assistant, content: "", status: .streaming)
         reply.modelID = model.id
         reply.route = route
+        if research { reply.research = ResearchProgress() }
         next.messages.append(reply)
         currentConversation = next
         if !isTemporary { pendingMessages[currentConversation.id, default: []].insert(user.id) }
@@ -464,7 +479,8 @@ public struct HistoryLoadTicket: Sendable {
             return nil
         }
         errorMessage = nil
-        return startReply(model: model, apiKey: apiKey, replyID: reply.id, context: context, fallbacks: fallbacks, pace: pace, order: order)
+        return startReply(model: model, apiKey: apiKey, replyID: reply.id, context: context, fallbacks: fallbacks,
+                          pace: research ? .heavy : pace, order: order, research: research)
     }
 
     /// The user's custom instructions, the project's instructions and the memory section, in the web's order.
@@ -551,9 +567,11 @@ public struct HistoryLoadTicket: Sendable {
     }
 
     private func startReply(model: AIModel, apiKey: String, replyID: String, context: ReplyContext,
-                            fallbacks: [ReplyAttempt] = [], pace: ReplyPace = .normal, order: ReplyOrder? = nil) -> Task<Void, Never> {
+                            fallbacks: [ReplyAttempt] = [], pace: ReplyPace = .normal, order: ReplyOrder? = nil,
+                            research: Bool = false) -> Task<Void, Never> {
         let chatID = currentConversation.id
         let account = accountID
+        let projectID = currentConversation.projectId
         contextOmittedMessageCount = context.omittedMessages
         contextOmittedAttachmentCount = context.omittedAttachments
         let ticket = UUID()
@@ -562,10 +580,47 @@ public struct HistoryLoadTicket: Sendable {
         let attempts = [ReplyAttempt(model: model, apiKey: apiKey)] + fallbacks
         streamingTask = Task { [weak self] in
             guard let self else { return }
-            let outcome = await race(attempts, messages: context.messages, replyID: replyID, pace: pace, order: order,
-                                     ticket: ticket, chatID: chatID, account: account)
+            let outcome: RaceOutcome?
+            if !research, webTools, let picture = await drawIfAsked(context.messages, replyID: replyID, ticket: ticket, chatID: chatID, account: account) {
+                outcome = picture
+            } else {
+            var request = context.messages
+            if webTools { request.insert(ChatMessage(id: "lumen-abilities", role: .system, content: ReplyAbilities.instructions()), at: 0) }
+            if let projectID, let knowledge, let last = request.lastIndex(where: { $0.role == .user }) {
+                let hits = await knowledge(account, projectID, request[last].content)
+                guard owns(ticket, chatID: chatID, account: account) else { return }
+                if !hits.isEmpty {
+                    request.insert(ChatMessage(id: "lumen-knowledge", role: .system, content: KnowledgeIndex.context(hits)), at: last)
+                    if let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) {
+                        currentConversation.messages[i].knowledgeSources = Array(hits.map(\.source).prefix(6))
+                    }
+                    Diagnostics.log(.reply, "knowledge", ["reply": Diagnostics.hash(replyID), "parts": hits.count])
+                }
+            }
+            var prepared: (messages: [ChatMessage], tools: ReplyTools)
+            if research {
+                let helper = model.isGemini ? ReplyAttempt(model: model, apiKey: apiKey) : webHelper?()
+                var brief: [ChatMessage]?
+                if let helper {
+                    brief = await runResearch(messages: request, helper: helper, replyID: replyID, ticket: ticket,
+                                              chatID: chatID, account: account)
+                }
+                prepared = (brief ?? request, .none)
+            } else {
+                prepared = await prepareTools(messages: request, model: model, replyID: replyID, ticket: ticket,
+                                              chatID: chatID, account: account)
+            }
+            guard owns(ticket, chatID: chatID, account: account) else { return }
+            outcome = await race(attempts, messages: prepared.messages, tools: prepared.tools, replyID: replyID, pace: pace, order: order,
+                                 ticket: ticket, chatID: chatID, account: account)
+            }
             guard let outcome, owns(ticket, chatID: chatID, account: account),
                   let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
+            currentConversation.messages[i].activity = nil
+            if currentConversation.messages[i].research != nil {
+                if case .success = outcome { currentConversation.messages[i].research?.phase = .done }
+                else { currentConversation.messages[i].research?.phase = .failed }
+            }
             switch outcome {
             case .success:
                 currentConversation.messages[i].status = .completed
@@ -618,7 +673,7 @@ public struct HistoryLoadTicket: Sendable {
     /// Without backups the chosen model just gets a generous limit. With a layout's `order`, its models go in its
     /// order: each one that hasn't started after the layout's wait gets the next one raced against it, and a
     /// failure moves on only if the layout says so. Nil when the reply was stopped or replaced.
-    private func race(_ attempts: [ReplyAttempt], messages: [ChatMessage], replyID: String, pace: ReplyPace, order: ReplyOrder? = nil,
+    private func race(_ attempts: [ReplyAttempt], messages: [ChatMessage], tools: ReplyTools = .none, replyID: String, pace: ReplyPace, order: ReplyOrder? = nil,
                       ticket: UUID, chatID: String, account: String) async -> RaceOutcome? {
         let clock = ContinuousClock()
         let start = clock.now
@@ -644,6 +699,7 @@ public struct HistoryLoadTicket: Sendable {
         var lastChunk: ContinuousClock.Instant?
         var slowestGap = Duration.zero
         var firstWordAt: Duration?
+        var citations: [WebCitation] = []
         let reply = Diagnostics.hash(replyID)
         Diagnostics.log(.reply, "start", ["reply": reply, "auto": auto, "layout": order != nil, "pace": "\(pace)", "first": attempts[0].model.key,
                                          "backups": attempts.dropFirst().map(\.model.key), "messages": messages.count])
@@ -675,7 +731,7 @@ public struct HistoryLoadTicket: Sendable {
                                                "afterMs": clock.now - start, "limitMs": firstWordLimit(attempt.model)])
             let task = Task {
                 do {
-                    let stream = try await client.streamChunks(messages: messages, model: attempt.model, apiKey: attempt.apiKey)
+                    let stream = try await client.streamChunks(messages: messages, model: attempt.model, apiKey: attempt.apiKey, tools: tools)
                     for try await chunk in stream { sink.yield(.chunk(id, chunk)) }
                     sink.yield(.done(id))
                 } catch { sink.yield(.failed(id, error)) }
@@ -704,7 +760,7 @@ public struct HistoryLoadTicket: Sendable {
             var pick: Int?
             for index in queue.indices {
                 let candidate = queue[index]
-                if usable(candidate) && candidate.model.provider?.freeTier == true && !busy.contains(candidate.model.providerId) { pick = index; break }
+                if usable(candidate) && candidate.model.isFree && !busy.contains(candidate.model.providerId) { pick = index; break }
             }
             guard let index = pick else { return }
             let attempt = queue.remove(at: index)
@@ -784,7 +840,11 @@ public struct HistoryLoadTicket: Sendable {
                 case .reasoning(let text):
                     let thinking = currentConversation.messages[i].thinking ?? ""
                     if thinking.count < 100_000 { currentConversation.messages[i].thinking = thinking + text }
+                case .sources(let found, let cites):
+                    currentConversation.messages[i].sources = found
+                    citations = cites
                 }
+                if case .text = chunk, currentConversation.messages[i].activity != nil { currentConversation.messages[i].activity = nil }
                 chunks += 1
                 if let last = lastChunk { slowestGap = max(slowestGap, clock.now - last) }
                 lastChunk = clock.now
@@ -795,6 +855,9 @@ public struct HistoryLoadTicket: Sendable {
             case .done(let id):
                 if id == winner {
                     if let run = running[id] { health?.noteSuccess(run.attempt.model) }
+                    if !citations.isEmpty, let count = currentConversation.messages[i].sources?.count {
+                        currentConversation.messages[i].content = Citations.mark(currentConversation.messages[i].content, with: citations, sourceCount: count)
+                    }
                     outcome = .success
                 } else if winner == nil, running[id] != nil {
                     // Finished without a word. With nowhere else to go, an empty reply is still the reply.
@@ -806,6 +869,7 @@ public struct HistoryLoadTicket: Sendable {
                     if auto && (order?.moveOnFailure ?? true) && currentConversation.messages[i].content.isEmpty && ReplyFailure.classify(error) != .cancelled {
                         winner = nil
                         currentConversation.messages[i].thinking = nil
+                        citations = []
                         failBeforeAnswer(id, error)
                     } else { outcome = .failure(error.localizedDescription) }
                 } else if winner == nil {
@@ -853,6 +917,199 @@ public struct HistoryLoadTicket: Sendable {
         return outcome
     }
 
+    // MARK: Built-in tools
+
+    /// What the latest message needs before the model answers, done without asking: pages it links are read,
+    /// a YouTube video it links is watched, and a question about the present is searched. A Gemini model does
+    /// the searching and watching itself; for any other model a connected Gemini model does it first and its
+    /// findings, with numbered sources, are given to the model that answers.
+    private func prepareTools(messages: [ChatMessage], model: AIModel, replyID: String, ticket: UUID, chatID: String,
+                              account: String) async -> (messages: [ChatMessage], tools: ReplyTools) {
+        guard webTools, let lastUser = messages.lastIndex(where: { $0.role == .user }) else { return (messages, .none) }
+        let text = messages[lastUser].content
+        let links = WebIntent.links(in: text)
+        let video = links.lazy.compactMap { WebIntent.youtube($0) }.first
+        let pages = Array(links.filter { WebIntent.youtube($0) == nil }.prefix(3))
+        let search = WebIntent.needsSearch(text)
+        guard !pages.isEmpty || video != nil || search else { return (messages, .none) }
+        let start = ContinuousClock.now
+        var tools = ReplyTools()
+        var context: [ChatMessage] = []
+        func show(_ activity: ReplyActivity?) {
+            guard owns(ticket, chatID: chatID, account: account),
+                  let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
+            currentConversation.messages[i].activity = activity
+        }
+        let helper = model.isGemini ? nil : webHelper?()
+
+        if !pages.isEmpty {
+            show(.reading)
+            let reader = linkReader
+            let read = await withTaskGroup(of: (Int, String?).self) { group in
+                for (index, page) in pages.enumerated() { group.addTask { (index, try? await reader.read(page)) } }
+                var texts = [String?](repeating: nil, count: pages.count)
+                for await (index, text) in group { texts[index] = text }
+                return texts
+            }
+            for (index, page) in pages.enumerated() {
+                if let body = read[index] { context.append(ChatMessage(id: "lumen-page-\(index)", role: .system, content: Citations.page(page, text: body))) }
+            }
+            Diagnostics.log(.reply, "pages_read", ["links": pages.count, "read": read.compactMap { $0 }.count])
+        }
+        if let video {
+            if model.isGemini { tools.video = video }
+            else if let helper {
+                show(.watching)
+                let prompt = "Watch this video and write detailed notes on what it says and shows, with timestamps (m:ss) for the main points, so someone who hasn't seen it can answer questions about it. The viewer asked: \(text)"
+                if let notes = try? await collect(helper, prompt: prompt, tools: ReplyTools(video: video)), !notes.text.isEmpty {
+                    context.append(ChatMessage(id: "lumen-video", role: .system,
+                                               content: "# Linked video\nNotes on \(video.absoluteString), from watching it just now:\n\n\(notes.text)\n\nEnd of video notes."))
+                }
+            }
+        }
+        if search {
+            if model.isGemini { tools.search = true; show(.searching) }
+            else if let helper {
+                show(.searching)
+                let prompt = "Search the web and write concise factual notes that answer this, with dates, figures and names where they matter. Notes only, no introduction.\n\nQuestion: \(text)"
+                if let found = try? await collect(helper, prompt: prompt, tools: ReplyTools(search: true)), !found.sources.isEmpty {
+                    context.append(ChatMessage(id: "lumen-search", role: .system, content: Citations.brief(notes: found.text, sources: found.sources)))
+                    if owns(ticket, chatID: chatID, account: account), let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) {
+                        currentConversation.messages[i].sources = found.sources
+                    }
+                }
+            }
+        }
+        if !tools.search { show(nil) }
+        Diagnostics.log(.reply, "tools", ["reply": Diagnostics.hash(replyID), "search": search, "pages": pages.count, "video": video != nil,
+                                           "helper": helper?.model.key ?? "", "ms": ContinuousClock.now - start])
+        var next = messages
+        next.insert(contentsOf: context, at: lastUser)
+        return (next, tools)
+    }
+
+    /// Deep research: Gemini plans a few searches, runs them three at a time with Google Search, and the model you
+    /// chose writes the report from their notes, citing the numbered sources. Returns the request for the report, or
+    /// nil when the reply was stopped or replaced.
+    private func runResearch(messages: [ChatMessage], helper: ReplyAttempt, replyID: String, ticket: UUID, chatID: String,
+                             account: String) async -> [ChatMessage]? {
+        guard let lastUser = messages.lastIndex(where: { $0.role == .user }) else { return nil }
+        let question = messages[lastUser].content
+        let start = ContinuousClock.now
+        func update(_ change: (inout ResearchProgress) -> Void) {
+            guard owns(ticket, chatID: chatID, account: account),
+                  let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
+            var progress = currentConversation.messages[i].research ?? ResearchProgress()
+            change(&progress)
+            currentConversation.messages[i].research = progress
+        }
+        let plan = (try? await collect(helper, prompt: ResearchPlan.planPrompt(question), tools: .none, limit: .seconds(30)))?.text ?? ""
+        guard owns(ticket, chatID: chatID, account: account) else { return nil }
+        let queries = ResearchPlan.parse(plan, question: question)
+        update { $0.phase = .searching; $0.steps = queries.map { ResearchStep(query: $0) } }
+        let parallel = 3
+        await withTaskGroup(of: (Int, (text: String, sources: [WebSource])?).self) { group in
+            var next = 0
+            func search(_ index: Int) -> @Sendable () async -> (Int, (text: String, sources: [WebSource])?) {
+                let prompt = ResearchPlan.searchPrompt(question, query: queries[index])
+                return { [weak self] in
+                    guard let self else { return (index, nil) }
+                    return (index, try? await self.collect(helper, prompt: prompt, tools: ReplyTools(search: true), limit: .seconds(75)))
+                }
+            }
+            while next < min(parallel, queries.count) {
+                let index = next
+                update { $0.steps[index].status = .searching }
+                group.addTask(operation: search(index))
+                next += 1
+            }
+            for await (index, result) in group {
+                update {
+                    guard index < $0.steps.count else { return }
+                    if let result, !result.text.isEmpty {
+                        $0.steps[index].status = .done
+                        $0.steps[index].notes = String(result.text.prefix(12_000))
+                        $0.steps[index].sources = Array(result.sources.prefix(12))
+                    } else { $0.steps[index].status = .failed }
+                }
+                saveWhileStreaming()
+                guard owns(ticket, chatID: chatID, account: account) else { group.cancelAll(); continue }
+                if next < queries.count {
+                    let index = next
+                    update { $0.steps[index].status = .searching }
+                    group.addTask(operation: search(index))
+                    next += 1
+                }
+            }
+        }
+        guard owns(ticket, chatID: chatID, account: account),
+              let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }),
+              let steps = currentConversation.messages[i].research?.steps else { return nil }
+        let sources = ResearchPlan.numbered(steps)
+        currentConversation.messages[i].sources = sources.isEmpty ? nil : sources
+        update { $0.phase = .writing }
+        Diagnostics.log(.reply, "research_searched", ["reply": Diagnostics.hash(replyID), "queries": queries.count,
+                                                      "done": steps.filter { $0.status == .done }.count, "sources": sources.count,
+                                                      "ms": ContinuousClock.now - start])
+        var request = messages
+        request[lastUser].content = ResearchPlan.brief(question, steps: steps)
+        return request
+    }
+
+    /// A message asking for a picture gets one, made by the connected image provider, instead of a written reply.
+    /// Nil when the message isn't asking for one or no image provider is connected: the model answers as usual.
+    private func drawIfAsked(_ messages: [ChatMessage], replyID: String, ticket: UUID, chatID: String, account: String) async -> RaceOutcome? {
+        guard let last = messages.last(where: { $0.role == .user }), last.attachments?.isEmpty != false,
+              let prompt = ImageIntent.prompt(last.content), let make = imageMaker?() else { return nil }
+        func reply(_ change: (inout ChatMessage) -> Void) {
+            guard owns(ticket, chatID: chatID, account: account),
+                  let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
+            change(&currentConversation.messages[i])
+        }
+        reply { $0.activity = .drawing; $0.imagePrompt = prompt; $0.modelID = "FLUX.1 schnell"; $0.route = nil }
+        let start = ContinuousClock.now
+        do {
+            let file = try await make(prompt)
+            guard owns(ticket, chatID: chatID, account: account) else { return nil }
+            try file.validate()
+            try attachmentStore.save(file, accountID: accountID)
+            reply { $0.attachments = [file.metadata]; $0.attachmentNames = [file.name]; $0.activity = nil }
+            Diagnostics.log(.reply, "image_made", ["reply": Diagnostics.hash(replyID), "bytes": file.size, "ms": ContinuousClock.now - start])
+            return .success
+        } catch {
+            guard owns(ticket, chatID: chatID, account: account) else { return nil }
+            Diagnostics.log(.reply, "image_failed", ["reply": Diagnostics.hash(replyID), "error": Diagnostics.kind(error)], level: .warning)
+            return .failure(error.localizedDescription)
+        }
+    }
+
+    /// One helper request, read whole: its text and the pages it found. Gives up after `limit`.
+    private func collect(_ attempt: ReplyAttempt, prompt: String, tools: ReplyTools, limit: Duration = .seconds(30)) async throws -> (text: String, sources: [WebSource]) {
+        let client = self.client
+        return try await withThrowingTaskGroup(of: (text: String, sources: [WebSource]).self) { group in
+            group.addTask {
+                var text = "", sources: [WebSource] = []
+                let stream = try await client.streamChunks(messages: [ChatMessage(role: .user, content: prompt)], model: attempt.model,
+                                                           apiKey: attempt.apiKey, tools: tools)
+                for try await chunk in stream {
+                    switch chunk {
+                    case .text(let piece): if text.count < 40_000 { text += piece }
+                    case .sources(let found, _): sources = found
+                    case .reasoning: break
+                    }
+                }
+                return (text, sources)
+            }
+            group.addTask {
+                try await Task.sleep(for: limit)
+                throw ProviderRequestError.noAnswer(attempt.model.provider?.name ?? attempt.model.providerId)
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw ProviderRequestError.emptyResponse }
+            return first
+        }
+    }
+
     /// Opens connections to these models' servers while you type, so the reply starts sooner.
     public func warm(_ models: [AIModel]) { client.warm(models) }
 
@@ -870,6 +1127,8 @@ public struct HistoryLoadTicket: Sendable {
         isStreaming = false
         if let i = currentConversation.messages.indices.last, currentConversation.messages[i].status == .streaming {
             currentConversation.messages[i].status = .stopped
+            currentConversation.messages[i].activity = nil
+            if let phase = currentConversation.messages[i].research?.phase, phase != .done { currentConversation.messages[i].research?.phase = .stopped }
             if !isTemporary { pendingMessages[currentConversation.id, default: []].insert(currentConversation.messages[i].id) }
             currentConversation.updatedAt = Date()
         }

@@ -16,6 +16,8 @@ struct ChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var attachmentImporting = false
+    @State private var deepResearch = false
+    @State private var talking = false
     @State private var olderAnchor: String?
     @State private var loadingOlder = false
     // Like the AI apps people know: sending puts your message at the top of the screen and the reply writes
@@ -250,6 +252,14 @@ struct ChatView: View {
             }
         }
         .sheet(item: $previewAttachment) { AttachmentPreview(file: $0) }
+        .fullScreenCover(isPresented: $talking) {
+            TalkView(engine: engine) { words in
+                guard composerAligned, !engine.isStreaming else { return false }
+                composer.draft = words
+                send()
+                return engine.isStreaming || engine.currentConversation.messages.last?.role == .assistant
+            }
+        }
         .onChange(of: engine.accountID) { _, _ in
             editingMessage = nil; previewAttachment = nil; versionAnchor = false
         }
@@ -274,7 +284,7 @@ struct ChatView: View {
         }, openAttachment: { file in
             if file.kind == .text { previewAttachment = file }
             else { do { previewAttachment = try engine.attachment(id: file.id) } catch { engine.errorMessage = error.localizedDescription } }
-        })
+        }, madeImage: { file in (try? engine.attachment(id: file.id))?.data.flatMap { UIImage(data: $0) } })
     }
 
     private func conversationChanged(_ proxy: ScrollViewProxy) {
@@ -420,7 +430,7 @@ struct ChatView: View {
     private var composerBar: some View {
         // A solid surface, not glass: the message on top, and under it + for photos and files, what answers
         // (Auto, a layout or a model), the microphone, and Send (Stop while a reply is written).
-        ComposerAttachments(composer: composer, engine: engine, importing: $attachmentImporting) {
+        ComposerAttachments(composer: composer, engine: engine, importing: $attachmentImporting, research: $deepResearch) {
             TextField(dictation.state == .listening ? "Listening…" : "Message Lumen", text: Binding(get: { composerAligned ? composer.draft : "" }, set: { if composerAligned { composer.draft = $0 } }), axis: .vertical)
                 .disabled(!composerAligned)
                 // At accessibility text sizes a couple of lines already fill the screen: the bar stops growing
@@ -457,6 +467,8 @@ struct ChatView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Stop")
                 .accessibilityIdentifier("stopStreaming")
+            } else if !composer.hasContent && !dictation.isActive {
+                talkButton
             } else {
                 Button(action: send) {
                     Image(systemName: "arrow.up")
@@ -528,6 +540,28 @@ struct ChatView: View {
         .accessibilityLabel("Model: " + (autoModel ? "Auto" : layout.map { $0.name + " layout" } ?? model?.name ?? "Not selected"))
         .accessibilityHint("Choose Auto, a layout or a model")
         .accessibilityIdentifier("chooseModel")
+    }
+
+    /// While the message is empty, Send's place: a spoken conversation in this chat.
+    private var talkButton: some View {
+        let ready = composerAligned && hasModel && engine.currentConversation.historyLoaded != false
+        return Button {
+            dictation.stop()
+            deepResearch = false
+            talking = true
+        } label: {
+            Image(systemName: "waveform")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(ready ? LumenPalette.accentOnFill : LumenPalette.muted)
+                .frame(width: buttonSize, height: buttonSize)
+                .background(ready ? LumenPalette.accent : LumenPalette.elevated, in: Circle())
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .disabled(!ready)
+        .accessibilityLabel("Talk")
+        .accessibilityHint(ready ? "Have a spoken conversation" : "Choose a connected model first.")
+        .accessibilityIdentifier("talk")
     }
 
     /// Tap to talk instead of typing; tap again to stop. The words appear in the message as you speak.
@@ -616,7 +650,7 @@ struct ChatView: View {
                                                     "moveOnFailure": layout.moveOnFailure, "image": hasImage])
             engine.selectModel(first.model)
             guard engine.submit(prompt: composer.draft, attachmentIDs: composer.attachmentIDs, apiKey: first.apiKey,
-                                fallbacks: Array(attempts.dropFirst()), route: layout.name, order: layout.order) != nil else { return }
+                                fallbacks: Array(attempts.dropFirst()), route: layout.name, order: layout.order, research: deepResearch) != nil else { return }
         } else if autoModel {
             // Auto: the best connected model for this message, with the next ones as fallbacks, as on the web.
             let hasImage = composer.attachmentIDs.contains { (try? engine.attachment(id: $0))?.kind == .image }
@@ -640,12 +674,13 @@ struct ChatView: View {
             engine.selectModel(plan.model)
             let fallbacks = plan.fallbacks.compactMap { model in connections.key(for: model).map { ReplyAttempt(model: model, apiKey: $0) } }
             guard engine.submit(prompt: composer.draft, attachmentIDs: composer.attachmentIDs, apiKey: key,
-                                fallbacks: fallbacks, route: plan.reason, pace: plan.pace) != nil else { return }
+                                fallbacks: fallbacks, route: plan.reason, pace: plan.pace, research: deepResearch) != nil else { return }
         } else {
             guard let key = connections.key(for: engine.selectedModel),
-                  engine.submit(prompt: composer.draft, attachmentIDs: composer.attachmentIDs, apiKey: key) != nil else { return }
+                  engine.submit(prompt: composer.draft, attachmentIDs: composer.attachmentIDs, apiKey: key, research: deepResearch) != nil else { return }
         }
         sends += 1
+        deepResearch = false
         // As in the AI apps people know: once sent, the keyboard goes away and the reply gets the whole screen.
         focused.wrappedValue = false
         composer.discardDraft()

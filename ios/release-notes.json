@@ -1,9 +1,12 @@
 {
-  "title": "Message box fixes · 0.10.1",
-  "description": "The message box shows its whole outline above the tabs, and its buttons sit further in from its edges.",
+  "title": "Polish · 0.10.1",
+  "description": "A roomier message box with names that fit, a simpler model tray, and Providers by its name.",
   "notes": [
     "The bottom of the message box no longer fades away behind the tabs: you see its full rounded outline and shadow.",
     "The +, the model, the microphone and Send sit further in from the box's edges, with the corners curving evenly around them.",
+    "Model names fit in the message box: the full name, without catalogue details like \"Instruct\" or a release date.",
+    "The model tray goes straight from Auto and your layouts to every model. Favourites is always in the filter menu.",
+    "Router is now called Providers, and the tray's button for it shows what it opens.",
     "Adding a model to a layout opens a short searchable list right in the layout, instead of a separate page that could stop responding."
   ]
 }

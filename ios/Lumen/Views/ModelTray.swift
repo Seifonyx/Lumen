@@ -2,8 +2,8 @@ import SwiftUI
 import LumenCore
 
 /// What answers your messages, chosen from the composer's model chip. The tray opens halfway with everything most
-/// messages need: Auto and your layouts as cards, then your models (the one in use, favourites, recent). Pull it
-/// up for every model, by provider; search at its foot turns the list into one list of matches.
+/// messages need: Auto and your layouts as cards, then every model by provider (Favourites in the filter menu).
+/// Search at its foot turns the list into one list of matches.
 struct ModelTray: View {
     @Bindable var engine: ChatEngine
     @Bindable var connections: ProviderConnections
@@ -27,11 +27,8 @@ struct ModelTray: View {
     @AppStorage("lumen.layoutsJSON") private var layoutsText = ""
     /// Favourite models, one "provider:model" per line.
     @AppStorage("lumen.favouriteModels") private var favouritesText = ""
-    /// The models you picked most recently, newest first, one "provider:model" per line.
-    @AppStorage("lumen.recentModels") private var recentText = ""
 
     private var favourites: Set<String> { Set(favouritesText.split(separator: "\n").map(String.init)) }
-    private var recentKeys: [String] { recentText.split(separator: "\n").map(String.init) }
     private var layouts: [ModelLayout] { ModelLayouts.decode(layoutsText) }
     private var health: ModelHealthSnapshot { engine.health?.snapshot() ?? .empty }
     private var searching: Bool { !query.isEmpty }
@@ -44,8 +41,10 @@ struct ModelTray: View {
         let health = self.health, favourites = self.favourites
         let all = connections.models
         let shown = all.filter { matches($0, health, favourites) }
-        let available = ModelFilter.allCases.filter { option in all.contains { option.includes($0, health: health, favourites: favourites) } }
-        let yours = searching ? [] : yourModels(shown, favourites: favourites)
+        // Favourites is always offered (it explains itself when empty); the rest only when some model fits.
+        let available = ModelFilter.allCases.filter { option in
+            option == .favourites || all.contains { option.includes($0, health: health, favourites: favourites) }
+        }
         NavigationStack {
             List {
                 if sync.isLoadingKeys || !connections.loading.isEmpty {
@@ -55,11 +54,6 @@ struct ModelTray: View {
                     Section { modes(count: all.count, connected: all) }
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
-                }
-                if !yours.isEmpty {
-                    Section {
-                        ForEach(yours, id: \.key) { model in row(model, showProvider: true, health: health, favourites: favourites, place: "your") }
-                    } header: { header("Your models") }
                 }
                 if searching {
                     if !shown.isEmpty {
@@ -89,9 +83,10 @@ struct ModelTray: View {
             .navigationTitle("Models")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if available.count > 1 { ToolbarItem(placement: .topBarLeading) { filterMenu(available) } }
+                if !all.isEmpty { ToolbarItem(placement: .topBarLeading) { filterMenu(available) } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Connect a provider", systemImage: "plus") { connecting = true }
+                    // Opens Providers, where API keys are connected: not a + that could read as "add a model".
+                    Button("Providers", systemImage: "server.rack") { connecting = true }
                         .accessibilityIdentifier("modelsConnectProvider")
                 }
                 // Search at the tray's foot, where the thumb is.
@@ -279,8 +274,6 @@ struct ModelTray: View {
         autoModel = false
         activeLayout = ""
         engine.selectModel(model)
-        let recent = [model.key] + recentKeys.filter { $0 != model.key }
-        recentText = recent.prefix(6).joined(separator: "\n")
         dismiss()
     }
 
@@ -310,22 +303,6 @@ struct ModelTray: View {
     }
 
     // MARK: Lists
-
-    /// Up to four: the model in use, then favourites (most recently used first), then recent ones. Never twice.
-    private func yourModels(_ pool: [AIModel], favourites: Set<String>) -> [AIModel] {
-        var keys: [String] = []
-        if let model = modelInUse { keys.append(model.key) }
-        keys += recentKeys.filter { favourites.contains($0) }
-        keys += favourites.sorted()
-        keys += recentKeys
-        var seen = Set<String>()
-        var out: [AIModel] = []
-        for key in keys where seen.insert(key).inserted {
-            if let model = pool.first(where: { $0.key == key }) { out.append(model) }
-            if out.count == 4 { break }
-        }
-        return out
-    }
 
     private func providerCount(_ models: [AIModel]) -> String {
         let providers = Set(models.map(\.providerId)).count
@@ -367,7 +344,16 @@ struct ModelTray: View {
     }
 
     @ViewBuilder private func emptyStates(shown: [AIModel], all: [AIModel]) -> some View {
-        if narrowing && shown.isEmpty && !all.isEmpty {
+        if filter == .favourites && shown.isEmpty && !searching && !all.isEmpty {
+            ContentUnavailableView {
+                Label("No favourites yet", systemImage: "star")
+            } description: {
+                Text("Swipe left on a model, or touch and hold it, to add it to your favourites.")
+            } actions: {
+                Button("Show all models") { withAnimation { filter = nil } }
+            }
+            .listRowBackground(Color.clear)
+        } else if narrowing && shown.isEmpty && !all.isEmpty {
             ContentUnavailableView {
                 Label("No models match", systemImage: "line.3.horizontal.decrease")
             } description: {
@@ -379,7 +365,7 @@ struct ModelTray: View {
         }
         if all.isEmpty && connections.loading.isEmpty && !sync.isLoadingKeys {
             Section {
-                Text("Connect a provider with the + above to choose from the models your API key offers.")
+                Text("Connect a provider in Providers, at the top right, to choose from the models your API key offers.")
                     .foregroundStyle(LumenPalette.muted)
                 if let error = sync.keyErrorMessage { Text(error).font(.footnote).foregroundStyle(.red) }
                 if connections.accountID != "device" {
@@ -452,8 +438,7 @@ struct ModelTray: View {
         .accessibilityIdentifier("modelProvider-" + provider.rawValue)
     }
 
-    /// `place` names a shortcut list (Your models) a model also appears in, so each row keeps its own identifier.
-    private func row(_ model: AIModel, showProvider: Bool, health: ModelHealthSnapshot, favourites: Set<String>, place: String? = nil) -> some View {
+    private func row(_ model: AIModel, showProvider: Bool, health: ModelHealthSnapshot, favourites: Set<String>) -> some View {
         let selected = modelInUse?.id == model.id && modelInUse?.providerId == model.providerId
         let starred = favourites.contains(model.key)
         let measured = health.measured(model)
@@ -495,7 +480,7 @@ struct ModelTray: View {
         }
         .buttonStyle(.plain)
         .listRowBackground(selected ? LumenPalette.selection : LumenPalette.surface)
-        .accessibilityIdentifier("model-" + (place.map { $0 + "-" } ?? "") + model.providerId + "-" + model.id)
+        .accessibilityIdentifier("model-" + model.providerId + "-" + model.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityValue(starred ? "Favourite" : "")
         .swipeActions(edge: .leading) {

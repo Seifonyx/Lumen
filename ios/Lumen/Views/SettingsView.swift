@@ -55,7 +55,7 @@ struct SettingsView: View {
                 }
                 Section("AI services") {
                     NavigationLink { ProvidersView(connections: connections, sync: sync) } label: {
-                        Label("Router", systemImage: "arrow.triangle.branch")
+                        Label("Providers", systemImage: "server.rack")
                     }.accessibilityIdentifier("providerSettings")
                 }
                 Section("Chats & data") {
@@ -137,7 +137,7 @@ struct ProvidersView: View {
         }
         .scrollContentBackground(.hidden)
         .background(LumenPalette.canvas)
-        .navigationTitle("Router")
+        .navigationTitle("Providers")
         .diagnosticsScreen("providers")
         .navigationBarTitleDisplayMode(.inline)
     }

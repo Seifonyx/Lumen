@@ -58,7 +58,7 @@ struct VersionSwitcher: View {
             HStack(spacing: 4) {
                 ForEach(0..<count, id: \.self) { index in
                     Capsule()
-                        .fill(index == choice.index ? LumenPalette.accent : LumenPalette.muted.opacity(0.45))
+                        .fill(index == choice.index ? LumenPalette.ink : LumenPalette.muted.opacity(0.45))
                         .frame(width: index == choice.index ? 14 : 5, height: 5)
                 }
             }

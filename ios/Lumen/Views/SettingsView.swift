@@ -97,6 +97,7 @@ struct SettingsView: View {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                     LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
                     if updater.enabled { UpdateRow { shownUpdate = $0 } }
+                    NavigationLink("Acknowledgements") { AcknowledgementsView() }
                 }
             }
             .task { await updater.checkIfDue(offering: false) }

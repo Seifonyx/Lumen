@@ -122,7 +122,7 @@ struct MessageRow: View {
                 if !message.content.isEmpty {
                     Button(reading ? "Stop reading" : "Read aloud", systemImage: reading ? "stop.circle" : "speaker.wave.2", action: toggleReading)
                         .symbolEffect(.variableColor.iterative, options: .repeating, isActive: reading && !reduceMotion)
-                        .foregroundStyle(reading ? LumenPalette.accent : LumenPalette.muted)
+                        .foregroundStyle(reading ? LumenPalette.ink : LumenPalette.muted)
                         .accessibilityIdentifier("readAloud-" + message.id)
                     ShareLink(item: message.content) { Label("Share message", systemImage: "square.and.arrow.up") }
                 }

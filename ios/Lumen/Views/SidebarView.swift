@@ -8,14 +8,11 @@ struct SidebarView: View {
     var newChat: () -> Void
     var search: () -> Void
     var openDraft: (String) -> Void
-    var open: (WorkspaceRoute) -> Void
     var selectConversation: (Conversation) -> Void
     var settings: () -> Void
     var close: () -> Void
+    /// For Move to project in a chat's menu; projects themselves are a tab of their own.
     var projects: [LumenProject] = []
-    var signedIn = false
-    var openProject: (String) -> Void = { _ in }
-    var newProject: () -> Void = {}
     private var projectIDs: Set<String> { Set(projects.map(\.id)) }
     /// Chats in a project are listed inside it, as on the web; a chat whose project is gone shows here.
     private var looseConversations: [Conversation] {
@@ -35,62 +32,11 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Image("LumenMark")
-                    .resizable().scaledToFit().frame(width: 22, height: 30)
-                    .accessibilityHidden(true)
-                Text("Lumen")
-                    .font(LumenType.brand)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityFocused($headingFocused)
-                Spacer()
-            }
-            .frame(minHeight: 44)
-            .padding(.horizontal, LumenSpacing.screen)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    row("Library", icon: "books.vertical") { open(.library) }
-                        .accessibilityIdentifier("sidebar-library")
-                        .padding(.bottom, 14)
-
-                    if signedIn {
-                        LumenSectionHeader(title: "Projects")
-                            .padding(.bottom, 3)
-                        ForEach(projects) { project in
-                            row(project.name, icon: "folder") { openProject(project.id) }
-                                .accessibilityIdentifier("project-" + project.id)
-                        }
-                        row("New project", icon: "folder.badge.plus", action: newProject)
-                            .foregroundStyle(LumenPalette.muted)
-                            .accessibilityIdentifier("sidebarNewProject")
-                        Divider().padding(.vertical, 12)
-                    }
-
-                    if !composer.savedDrafts.isEmpty {
-                        Text("Drafts").font(LumenType.section).foregroundStyle(LumenPalette.muted).accessibilityAddTraits(.isHeader)
-                        ForEach(composer.savedDrafts) { draft in
-                            row(draft.text.isEmpty ? "Attachment draft" : String(draft.text.prefix(48)), icon: "pencil.line") { openDraft(draft.conversationID) }
-                                .accessibilityIdentifier("draft-" + draft.conversationID)
-                                .contextMenu {
-                                    Button("Delete draft", role: .destructive) {
-                                        if composer.removeDrafts(conversationIDs: [draft.conversationID]) {
-                                            do { try engine.pruneAttachments(keepingDraftIDs: composer.attachmentReferences) }
-                                            catch { engine.errorMessage = "Unused attachment files could not be removed. Reopen Lumen to retry." }
-                                        }
-                                    }
-                                }
-                        }
-                        Divider().padding(.vertical, 12)
-                    }
-                    conversationList
-                }
-                .padding(20)
-            }
-            // The list scrolls on under the dock's glass.
-            .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+            header
+            chatsTab
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // The list scrolls on under the button's glass.
+                .safeAreaInset(edge: .bottom, spacing: 0) { newChatBar }
         }
         .background(LumenPalette.canvas)
         .accessibilityElement(children: .contain)
@@ -105,7 +51,7 @@ struct SidebarView: View {
                 pendingSectionDeletion = nil
             }
             Button("Cancel", role: .cancel) { pendingSectionDeletion = nil }
-        } message: { Text("Its chats stay in your list.") }
+        } message: { Text("Its chats move back to Recents.") }
         .alert("Delete chat?", isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } })) {
             Button("Delete", role: .destructive) {
                 if let chat = pendingDeletion { _ = engine.deleteConversation(id: chat.id) }
@@ -116,104 +62,177 @@ struct SidebarView: View {
         } message: { Text("This removes the conversation and its versions. Uploaded file originals stay in your account until you delete the account.") }
     }
 
-    // MARK: Conversations and sections
+    // MARK: Header
 
-    @ViewBuilder private var conversationList: some View {
-        let conversations = looseConversations
-        let groups = SectionCodec.group(conversations, sections: engine.sections)
-        HStack(spacing: 8) {
-            LumenSectionHeader(title: "Conversations")
-            Spacer(minLength: 0)
-            Button("New section", systemImage: "folder.badge.plus") { sectionEditor = .new(moving: nil) }
-                .labelStyle(.iconOnly)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(LumenPalette.muted)
-                .frame(width: 44, height: 32)
-                .contentShape(Rectangle())
-                .accessibilityIdentifier("sidebarNewSection")
-        }
-
-        if conversations.isEmpty && engine.sections.isEmpty {
-            Text("Your chats will appear here.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.top, 8)
-        } else {
-            // Lazy: only the rows on screen are built (an account can have hundreds of chats).
-            LazyVStack(alignment: .leading, spacing: 2) {
-                ForEach(engine.sections) { section in
-                    let chats = groups.bySection[section.id] ?? []
-                    let open = !collapsed.contains(section.id)
-                    sectionHeader(section, count: chats.count, open: open)
-                    if open {
-                        if chats.isEmpty {
-                            Text("Touch and hold a chat to move it here.")
-                                .font(.footnote)
-                                .foregroundStyle(LumenPalette.muted)
-                                .padding(.leading, 44)
-                                .padding(.vertical, 6)
-                                .transition(.opacity)
-                        }
-                        ForEach(chats) { conv in
-                            chatRow(conv)
-                                .padding(.leading, 14)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-                    }
-                }
-                if !engine.sections.isEmpty && !groups.loose.isEmpty {
-                    Text("Chats")
-                        .font(LumenType.section)
-                        .foregroundStyle(LumenPalette.muted)
-                        .accessibilityAddTraits(.isHeader)
-                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .background(dropHighlight(Self.looseDropID))
-                        .padding(.top, 12)
-                        .dropDestination(for: String.self) { ids, _ in
-                            move(ids, to: nil)
-                        } isTargeted: { targeted in
-                            setDropTarget(Self.looseDropID, targeted)
-                        }
-                }
-                ForEach(groups.loose) { conv in chatRow(conv) }
+    /// Chats, with search and you (Settings) at the top.
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text("Chats")
+                .font(.system(.title, design: .rounded, weight: .bold))
+                .foregroundStyle(LumenPalette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($headingFocused)
+            Spacer(minLength: 8)
+            Button(action: search) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(LumenPalette.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
             }
-            .padding(.top, 6)
+            .buttonStyle(LumenPressStyle())
+            .glassEffect(.regular, in: .circle)
+            .accessibilityLabel("Search chats")
+            .accessibilityHint("Finds chats by their names and messages.")
+            .accessibilityIdentifier("sidebarSearchButton")
+
+            Button(action: settings) {
+                Text(initial)
+                    .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    .foregroundStyle(LumenPalette.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(LumenPressStyle())
+            // Glass on the button, not inside its label: interactive glass in a label took the touch and the
+            // button never fired.
+            .glassEffect(.regular, in: .circle)
+            .accessibilityLabel((auth.currentUser?.displayName).map { "\($0), Settings" } ?? "Settings")
+            .accessibilityIdentifier("openSettings")
+        }
+        .padding(.leading, LumenSpacing.screen)
+        .padding(.trailing, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+    }
+
+    // MARK: Chats
+
+    private var chatsTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                if !composer.savedDrafts.isEmpty {
+                    groupTitle("Drafts")
+                    ForEach(composer.savedDrafts) { draft in
+                        plainRow(draft.text.isEmpty ? "Attachment draft" : String(draft.text.prefix(48)), icon: "pencil.line") { openDraft(draft.conversationID) }
+                            .accessibilityIdentifier("draft-" + draft.conversationID)
+                            .contextMenu {
+                                Button("Delete draft", role: .destructive) {
+                                    if composer.removeDrafts(conversationIDs: [draft.conversationID]) {
+                                        do { try engine.pruneAttachments(keepingDraftIDs: composer.attachmentReferences) }
+                                        catch { engine.errorMessage = "Unused attachment files could not be removed. Reopen Lumen to retry." }
+                                    }
+                                }
+                            }
+                    }
+                    Spacer().frame(height: 14)
+                }
+                conversationList
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 2)
+            .padding(.bottom, 20)
         }
     }
 
+    /// Your sections, each a group like Recents with the chats you moved there, then everything else.
+    @ViewBuilder private var conversationList: some View {
+        let conversations = looseConversations
+        let groups = SectionCodec.group(conversations, sections: engine.sections)
+        // Lazy: only the rows on screen are built (an account can have hundreds of chats).
+        LazyVStack(alignment: .leading, spacing: 2) {
+            ForEach(engine.sections) { section in
+                let chats = groups.bySection[section.id] ?? []
+                let open = !collapsed.contains(section.id)
+                sectionHeader(section, count: chats.count, open: open)
+                if open {
+                    if chats.isEmpty {
+                        Text("Touch and hold a chat, then Move to section.")
+                            .font(.footnote)
+                            .foregroundStyle(LumenPalette.muted)
+                            .padding(.horizontal, 10)
+                            .padding(.bottom, 8)
+                            .transition(.opacity)
+                    }
+                    ForEach(chats) { conv in
+                        chatRow(conv)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                }
+                Spacer().frame(height: 10)
+            }
+            recentsHeader
+            if conversations.isEmpty {
+                Text("Your chats will appear here.")
+                    .font(.subheadline)
+                    .foregroundStyle(LumenPalette.muted)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 4)
+            }
+            ForEach(groups.loose) { conv in chatRow(conv) }
+        }
+    }
+
+    /// Recents, like a section you can't fold: dropping a chat here takes it out of its section.
+    private var recentsHeader: some View {
+        HStack(spacing: 6) {
+            Text("Recents")
+                .font(LumenType.section)
+                .foregroundStyle(LumenPalette.muted)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button("New section", systemImage: "plus") { sectionEditor = .new(moving: nil) }
+                .labelStyle(.iconOnly)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LumenPalette.muted)
+                .frame(width: 44, height: 36)
+                .contentShape(Rectangle())
+                .accessibilityHint("Groups chats you move into it, like Recents.")
+                .accessibilityIdentifier("sidebarNewSection")
+        }
+        .padding(.leading, 10)
+        .frame(minHeight: 36)
+        .background(dropHighlight(Self.looseDropID))
+        .dropDestination(for: String.self) { ids, _ in
+            move(ids, to: nil)
+        } isTargeted: { targeted in
+            setDropTarget(Self.looseDropID, targeted)
+        }
+    }
+
+    private func groupTitle(_ title: String) -> some View {
+        Text(title)
+            .font(LumenType.section)
+            .foregroundStyle(LumenPalette.muted)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+    }
+
     private func sectionHeader(_ section: ChatSection, count: Int, open: Bool) -> some View {
+        // A heading like Recents: the name, and a chevron that folds the group away.
         Button {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { toggle(section.id) }
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: section.symbol)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(LumenPalette.accent)
-                    .frame(width: 26, height: 26)
-                    .background(LumenPalette.selection, in: .rect(cornerRadius: 8, style: .continuous))
-                    .accessibilityHidden(true)
+            HStack(spacing: 5) {
                 Text(section.name)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(LumenPalette.ink)
+                    .font(LumenType.section)
+                    .foregroundStyle(LumenPalette.muted)
                     .lineLimit(1)
-                Spacer(minLength: 4)
-                Text(count, format: .number)
-                    .font(.footnote.weight(.medium).monospacedDigit())
-                    .foregroundStyle(LumenPalette.muted)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(LumenPalette.muted.opacity(0.8))
+                    .rotationEffect(.degrees(open ? 0 : -90))
                     .accessibilityHidden(true)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(LumenPalette.muted)
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 36)
             .background(dropHighlight(section.id))
         }
         .buttonStyle(LumenRowButtonStyle())
-        .padding(.top, 4)
         .accessibilityLabel("\(section.name), \(count) \(count == 1 ? "chat" : "chats")")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityHint(open ? "Hides this section's chats." : "Shows this section's chats.")
@@ -241,7 +260,7 @@ struct SidebarView: View {
             .fill(LumenPalette.selection.opacity(active ? 1 : 0))
             .overlay {
                 RoundedRectangle(cornerRadius: LumenRadius.compact, style: .continuous)
-                    .strokeBorder(LumenPalette.accent.opacity(active ? 0.5 : 0), lineWidth: 1.5)
+                    .strokeBorder(LumenPalette.ink.opacity(active ? 0.35 : 0), lineWidth: 1.5)
             }
             .animation(.easeOut(duration: 0.15), value: active)
     }
@@ -282,7 +301,7 @@ struct SidebarView: View {
                 }
                 Text(conv.title)
                     .lineLimit(1)
-                    .font(selected ? LumenType.row.weight(.semibold) : LumenType.row)
+                    .font(selected ? LumenType.row.weight(.semibold) : .body)
                     .foregroundStyle(LumenPalette.ink)
                 Spacer(minLength: 0)
             }
@@ -294,77 +313,27 @@ struct SidebarView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint("Opens this chat. Touch and hold for more options.")
         .accessibilityIdentifier("history-" + conv.id)
-        .draggable(conv.id) {
-            Label(conv.title, systemImage: "bubble.left")
-                .font(LumenType.row)
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 40)
-                .background(LumenPalette.surface, in: .capsule)
-        }
+        .modifier(ChatDrag(id: conv.id, title: conv.title))
         .contextMenu {
             ConversationActions(chat: conv, engine: engine, projects: projects, rename: { renaming = conv },
                                 delete: { pendingDeletion = conv }, newSection: { sectionEditor = .new(moving: conv.id) })
         }
     }
 
-    // MARK: Dock
+    // MARK: New chat
 
-    /// You, search and a new chat, together where your thumb rests: one strip of glass at the foot of the sidebar.
-    private var dock: some View {
-        let count = engine.historyConversations.count
-        // A plain row: in a GlassEffectContainer the avatar's button shrank to its letter and missed taps.
-        return HStack(spacing: 10) {
-            Button(action: settings) {
-                Text(initial)
-                    .font(.system(.subheadline, design: .rounded, weight: .bold))
-                    .foregroundStyle(LumenPalette.ink)
-                    .frame(width: 50, height: 50)
-                    .contentShape(.circle)
-            }
-            .buttonStyle(LumenPressStyle())
-            // Glass on the button, not inside its label: interactive glass in a label took the touch and the
-            // button never fired (every UI test that opened Settings from here failed).
-            .glassEffect(.regular, in: .circle)
-            .accessibilityLabel((auth.currentUser?.displayName).map { "\($0), Settings" } ?? "Settings")
-            .accessibilityIdentifier("openSettings")
-
-            Button(action: search) {
-                HStack(spacing: 9) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(LumenPalette.muted)
-                        .accessibilityHidden(true)
-                    // How much there is to search, as a hint of what the field reaches.
-                    Text(count > 1 ? "Search \(count) chats" : "Search")
-                        .font(.body)
-                        .foregroundStyle(LumenPalette.muted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16)
+    /// The sidebar's one main action, at the foot where the thumb is, in Lumen's colour.
+    private var newChatBar: some View {
+        Button(action: newChat) {
+            Label("New chat", systemImage: "square.and.pencil")
+                .font(LumenType.control)
+                .foregroundStyle(LumenPalette.accentOnFill)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .contentShape(.capsule)
-            }
-            .buttonStyle(LumenPressStyle())
-            .glassEffect(.regular, in: .capsule)
-            .accessibilityLabel("Search chats")
-            .accessibilityHint("Finds chats by their names and messages.")
-            .accessibilityIdentifier("sidebarSearchButton")
-
-            Button(action: newChat) {
-                Image(systemName: "square.and.pencil")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(LumenPalette.accentOnFill)
-                    .frame(width: 50, height: 50)
-                    .contentShape(.circle)
-            }
-            .buttonStyle(LumenPressStyle())
-            .glassEffect(.regular.tint(LumenPalette.accent), in: .circle)
-            .accessibilityLabel("New chat")
-            .accessibilityIdentifier("sidebarNewChat")
         }
+        .buttonStyle(LumenPressStyle())
+        .glassEffect(.regular.tint(LumenPalette.accent), in: .capsule)
+        .accessibilityIdentifier("sidebarNewChat")
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 6)
@@ -377,18 +346,45 @@ struct SidebarView: View {
         return letters.isEmpty ? "L" : String(letters).uppercased()
     }
 
-    private func row(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+    private func plainRow(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: icon)
-                    .frame(width: 24)
+                    .font(.subheadline)
+                    .foregroundStyle(LumenPalette.muted)
+                    .frame(width: 20)
                     .accessibilityHidden(true)
                 Text(title)
+                    .font(.body)
+                    .foregroundStyle(LumenPalette.ink)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .font(LumenType.row)
+            .padding(.horizontal, 10)
         }
         .buttonStyle(LumenRowButtonStyle())
     }
 }
 
+/// A chat row can be dragged onto a section. UI tests switch this off (`--lumen-no-drag`): after a touch and hold,
+/// the drag lift kept XCTest waiting a minute for the app to go idle, and no test drags rows.
+private struct ChatDrag: ViewModifier {
+    let id: String
+    let title: String
+    private static let off = ProcessInfo.processInfo.arguments.contains("--lumen-no-drag")
+
+    func body(content: Content) -> some View {
+        if Self.off {
+            content
+        } else {
+            content.draggable(id) {
+                Label(title, systemImage: "bubble.left")
+                    .font(LumenType.row)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .background(LumenPalette.surface, in: .capsule)
+            }
+        }
+    }
+}

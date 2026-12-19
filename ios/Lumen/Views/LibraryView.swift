@@ -33,7 +33,7 @@ struct LibraryView: View {
             } else {
                 Section {
                     ForEach(shown) { item in
-                        Button { open(item) } label: { row(item) }
+                        Button { open(item) } label: { LibraryRow(item: item) }
                             .accessibilityIdentifier("library-item-" + item.file.id)
                             .contextMenu {
                                 Button("Open chat", systemImage: "bubble.left") { openChat(item.chatID) }
@@ -51,27 +51,8 @@ struct LibraryView: View {
         .scrollContentBackground(.hidden)
         .background(LumenPalette.canvas)
         .navigationTitle("Library")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .sheet(item: $preview) { AttachmentPreview(file: $0) }
-    }
-
-    private func row(_ item: LibraryEntry) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: item.kind == .photos ? "photo" : item.kind == .generated ? "sparkles.rectangle.stack" : "doc.text")
-                .font(.title3)
-                .foregroundStyle(LumenPalette.accent)
-                .frame(width: 36, height: 36)
-                .background(LumenPalette.elevated, in: .rect(cornerRadius: 8, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.file.name).font(LumenType.row).foregroundStyle(LumenPalette.ink).lineLimit(1)
-                Text(item.chatTitle + " · " + item.date.formatted(date: .abbreviated, time: .omitted))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(minHeight: 44)
-        .accessibilityElement(children: .combine)
     }
 
     /// Text previews from the chat itself; photos from this iPhone's copy, or the chat when there is none.
@@ -80,5 +61,29 @@ struct LibraryView: View {
         if item.file.kind == .text, item.file.text != nil { preview = item.file; return }
         if let file = try? engine.attachment(id: item.file.id) { preview = file; return }
         openChat(item.chatID)
+    }
+}
+
+/// A file or photo, with the chat it came from.
+struct LibraryRow: View {
+    let item: LibraryEntry
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: item.kind == .photos ? "photo" : item.kind == .generated ? "sparkles.rectangle.stack" : "doc.text")
+                .font(.body)
+                .foregroundStyle(LumenPalette.ink)
+                .frame(width: 34, height: 34)
+                .background(LumenPalette.elevated, in: .rect(cornerRadius: 10, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.file.name).font(LumenType.row).foregroundStyle(LumenPalette.ink).lineLimit(1)
+                Text(item.chatTitle + " · " + item.date.formatted(.dateTime.day().month(.abbreviated)))
+                    .font(.footnote).foregroundStyle(LumenPalette.muted).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
     }
 }

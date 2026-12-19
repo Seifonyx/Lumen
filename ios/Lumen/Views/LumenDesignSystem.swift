@@ -34,9 +34,10 @@ enum LumenPalette {
     static let muted = adaptive(
         UIColor(red: 0.413, green: 0.459, blue: 0.514, alpha: 1),
         UIColor(red: 0.666, green: 0.705, blue: 0.761, alpha: 1))
+    // Neutral grey, so a chosen row reads as chosen without taking on Lumen's colour.
     static let selection = adaptive(
-        UIColor(red: 0.858, green: 0.896, blue: 0.942, alpha: 1),
-        UIColor(red: 0.171, green: 0.218, blue: 0.280, alpha: 1))
+        UIColor(red: 0.895, green: 0.902, blue: 0.914, alpha: 1),
+        UIColor(red: 0.180, green: 0.192, blue: 0.212, alpha: 1))
 }
 
 enum LumenRadius {
@@ -95,6 +96,13 @@ struct LumenPrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// Switches in the system's own green: an on/off state, not one of Lumen's actions, so it stays out of Lumen's colour.
+struct LumenSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).tint(.green)
+    }
+}
+
 struct LumenRowButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -134,10 +142,10 @@ struct LumenBarButton: View {
             Image(systemName: symbol)
                 // The size of the system's own bar buttons: 17-point glyphs on 44-point glass.
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(active ? LumenPalette.accentOnFill : LumenPalette.ink)
+                .foregroundStyle(active ? LumenPalette.canvas : LumenPalette.ink)
                 .frame(width: 34, height: 34)
                 .background {
-                    Circle().fill(LumenPalette.accent).opacity(active ? 1 : 0)
+                    Circle().fill(LumenPalette.ink).opacity(active ? 1 : 0)
                 }
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 44, height: 44)
@@ -161,8 +169,9 @@ struct LumenPressStyle: ButtonStyle {
     }
 }
 
-/// A provider's mark: its initials on a tile in a colour of its own, so a long model list can be scanned by
-/// provider at a glance. The colour comes from the provider's id, so it is the same everywhere and every launch.
+/// A provider's own mark, drawn in one ink on a quiet tile so a long model list stays calm and reads by shape.
+/// The marks come from the web app's vendored set (ios/scripts/provider_icons.py); a provider without one shows
+/// its initials instead.
 struct ProviderMark: View {
     let id: String
     let name: String
@@ -173,26 +182,27 @@ struct ProviderMark: View {
         let letters = words.count > 1 ? words.prefix(2).compactMap(\.first) : Array(name.prefix(2))
         return String(letters).uppercased()
     }
-    private var hue: Double {
-        // FNV-1a, so every provider keeps its colour.
-        var hash: UInt32 = 2_166_136_261
-        for byte in id.utf8 { hash = (hash ^ UInt32(byte)) &* 16_777_619 }
-        return Double(hash % 360) / 360
-    }
 
     var body: some View {
-        let hue = self.hue
-        Text(initials)
-            .font(.system(size: size * 0.4, weight: .bold, design: .rounded))
-            .foregroundStyle(Color(uiColor: UIColor { traits in
-                traits.userInterfaceStyle == .dark ? UIColor(hue: hue, saturation: 0.35, brightness: 0.98, alpha: 1)
-                    : UIColor(hue: hue, saturation: 0.8, brightness: 0.42, alpha: 1)
-            }))
-            .frame(width: size, height: size)
-            .background(Color(uiColor: UIColor { traits in
-                traits.userInterfaceStyle == .dark ? UIColor(hue: hue, saturation: 0.5, brightness: 0.32, alpha: 1)
-                    : UIColor(hue: hue, saturation: 0.22, brightness: 0.95, alpha: 1)
-            }), in: .rect(cornerRadius: size * 0.3, style: .continuous))
-            .accessibilityHidden(true)
+        Group {
+            if UIImage(named: "provider-" + id) != nil {
+                Image("provider-" + id)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size * 0.58, height: size * 0.58)
+            } else {
+                Text(initials)
+                    .font(.system(size: size * 0.38, weight: .bold, design: .rounded))
+            }
+        }
+        .foregroundStyle(LumenPalette.ink)
+        .frame(width: size, height: size)
+        .background(LumenPalette.elevated, in: .rect(cornerRadius: size * 0.3, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+                .strokeBorder(LumenPalette.stroke.opacity(0.6), lineWidth: 0.5)
+        }
+        .accessibilityHidden(true)
     }
 }

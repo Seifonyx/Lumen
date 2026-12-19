@@ -13,83 +13,18 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
-- **In progress: 0.8.0 "Sections", PR #175 (branch `native/look-0.8.0`, stacked on 0.7.2, PR #174).** This is the owner's redesign list from 2026-12-18.
-  - **Done:**
-    - Sections (`Sections.swift`, `SectionViews.swift`, the sidebar).
-    - The model picker, rebuilt in `WorkspaceView.swift`.
-    - The inline `VersionSwitcher`; the versions sheet is gone.
-    - Sidebar motion, in `RootView.setSidebar` and the drag.
-    - Compact `LumenBarButton` toolbar buttons, using `.sharedBackgroundVisibility(.hidden)`.
-  - **Sync:** the sections list is `nativeSections` on `modelRouter/{uid}` (mergeFields only). A chat's section is `nativeSection` on its chat document, sent through the metadata outbox. Firestore rules are unchanged.
-  - **Sidebar dock:** account, "Search N chats" and New chat sit in one glass strip at the foot of the sidebar; the list scrolls under it. The owner's reference was Claude's sidebar, and they asked that it not be copied. It replaces the top search icon, the New chat row and the Settings row, and keeps their UI-test identifiers.
-  - **Not verified yet:**
-    - The app has not been compiled; only CI can build it. Watch it for iOS 26 API errors.
-    - On the phone: sidebar feel, and the stutter log after 0.7.2.
-  - **0.7.2's first CI run** failed one UI test on the compact iPhone, and it was the test's fault: the sidebar is now lazy, so a chat row below the fold isn't in the accessibility tree. UI tests now find chats with `sidebarRow(_:)`, which scrolls until the row exists.
-  - **0.7.2's second run** failed `testConnectedDeleteCleansTheCloudConversation` on the regular iPhone, again the test's fault: after a delete the sidebar slides shut, and a tap on `openSidebar` mid-slide hit the model title and opened the model list. `openSidebar()` now waits for `sidebarNewChat` to go and the button to stop moving. The regular sync shard that run was a GitHub capacity cancellation (job never acquired a runner), not a failure.
-  - **0.7.2 is folded into 0.8.0** (PR #174 cancelled, commented; GitHub marks it merged when #175 lands).
-  - **0.8.0 CI (c677bf9b)** failed every UI test at one step: the sidebar dock's avatar ignored taps, so Settings never opened. The avatar's accessible frame had shrunk to its letter; the dock was a `GlassEffectContainer` with interactive glass inside each label. Fixed in 8d7e0da2: plain HStack, full-size content shapes, glass on the buttons. Not yet verified by a UI run. Because every test signs in through Settings, sections, the version switcher and the model picker have not been exercised by UI tests yet.
-  - **Release order changed (owner, 2026-12-18), merged into this branch from `ci/publish-after-build`:** a new job "Verify the release IPA" (needs core + archive) produces the verified artifact; main publishes once it passes, reusing a PR run that is still running its UI shards (`reuse_pr_run.py`; a run with any failed job is never reused). Routine PRs run each UI group once on one iPhone size (compact/sync, regular/features: two Macs, one wave); a PR labelled `full-tests` at open/push, main and manual runs do all four. Owner declined paid CI; free runners only.
-  - **Next:** when "Verify the release IPA" passes on this branch, merge #175 (`--match-head-commit`) and check the release and SideStore feed. Then watch the PR run's UI shards and fix anything they find in 0.8.1. Then make UI tests start signed in (a launch argument) to cut ~20 s per test.
-- **In progress: 0.7.2, branch `native/smoother-0.7.2`, with fixes from the first real diagnostics** (pulled over USB 2026-12-18 from 0.7.1: 70 events, one session).
-  - **What the log showed:**
-    - No freezes over 250 ms.
-    - 16 stutter windows lost 3.2 s of frames, with late frames of 50–180 ms on the chat screen and the sidebar.
-    - Auto's plan took 104 ms on the main thread (`planMs`). It runs when the composer gets focus and again on send, both during the keyboard animation.
-    - The hedge worked on real services: Gemini hadn't started after 2.5 s, so Groq was raced and answered in 0.35 s.
-  - **Fixes:**
-    - `ModelProfileCache` keeps each model's traits instead of running about 30 regexes per model per plan.
-    - `AutoRouter.analyze` builds one compiled pattern per word list, instead of about 80 regex compilations per message.
-    - `MarkdownBlocks.parse` and `MessageContent.inline` cache by text, because every message re-parsed on every streamed word.
-    - The sidebar's chat list is a `LazyVStack` and is computed once per body.
-  - **Checks:** LumenCore has 208 tests, including `SpeedTests`: four plans over 300 models in under 80 ms, in a debug build.
-  - **Next:** release, then the owner uses it and the log is pulled again. If stutters remain, add main-thread stack sampling to `HangWatch` for late frames over 50 ms; that needs dSYMs from the archive to symbolicate.
-- **0.7.1 "Smoother" is released** (#172, merged 2026-12-18). It is prerelease `native-ios-v0.7.1`; the feed's `sha256` `4635d274…` matches the IPA. The phone was still on 0.7.0 at release time. The owner updated to 0.7.0 in LiveContainer; over USB it read 0.7.0 with the same `LCDataUUID`. They report stutters and "some bugs", not yet described.
-  - **Diagnostics:**
-    - `LumenCore/Diagnostics.swift` writes an on-device JSONL log to `Application Support/Lumen/Logs`, kept 7 days and capped at 8 MB. Secrets, e-mail addresses and URL queries are redacted (tested).
-    - `Lumen/Services/AppDiagnostics.swift` adds: launch info; crash-signal and unclean-exit markers; a main-thread hang watch (250 ms and over); a frame-stutter watch; MetricKit reports; and screen breadcrumbs via `.diagnosticsScreen`.
-    - Both watches are off in UI-test runs, so XCTest can still see the app go idle.
-    - Logged events: every reply step, Auto's plan, network timings per request, provider refreshes, sync (errors shown, listener, uploads, account keys, history loads), and slow saves.
-    - Settings › Diagnostics has "Share diagnostics".
-  - **Reading it:** with the phone on USB, run `D:/Development/Tools/pmd/Scripts/python.exe ios/scripts/pull_phone_logs.py --out <scratch folder>`. It copies the logs and prints freezes, stutters, first-word times by model, failed attempts and errors. Keep pulled copies out of git.
-  - **Stutter fixes:**
-    - ChatView rebuilt its usable-model list with an O(n²) check on every redraw; it now uses `ProviderConnections.usableModels` plus an index.
-    - The whole chat history was saved on the main thread every 0.5 s while a reply streamed. Now it saves every 2 s on a serial background queue, and the final save waits for it.
-    - The cloud's first sync saved the whole history once per chat; it is now batched with `ChatEngine.batchingSaves`.
-    - Provider refreshes no longer rewrite Keychain or the model cache on the main thread.
-    - Launch makes one Keychain look-up instead of 32.
-  - **Checks:** LumenCore has 206 tests and Python 39. All four simulator shards passed on the merged head; one shard needed a rerun because no Mac runner picked it up.
-  - **Next:** the owner updates inside Lumen and uses it until the stutter or bugs happen, then plugs in. Pull the logs with `pull_phone_logs.py` and fix what they show. Ask the owner which bugs they meant.
-- **0.7.0 "all your models" is released** (#170, merged 2026-12-18). It is published as prerelease `native-ios-v0.7.0`. The feed's `sha256` `ae8d85b8…` and size 7866193 match the downloaded IPA.
-  - **Waiting on the owner:** update to it from inside Lumen in LiveContainer, the first real self-update. Then check over USB that `Documents/Applications/io.github.seifonyx.lumen.app/Info.plist` reads 0.7.0 and `LCDataUUID` is still `33391A9C-…`, with chats kept.
-  - **Providers:** 32, the web's `provider-config.js` list, in `LumenCore/Providers.swift`. They use three wire formats: OpenAI-compatible, Gemini and Anthropic.
-    - Cloudflare goes direct with an account ID (`cloudflare.account` Keychain slot). iOS has no CORS, so no relay is needed.
-    - Alibaba accepts only its official endpoints.
-    - OpenRouter lists free models only.
-    - Account keys import for every provider. The web's `providerAccess` switch is respected, except for OpenAI and Anthropic, which were imported before that switch existed.
-    - The web's GitHub Models provider isn't ported, because it isn't in `provider-config.js`.
-  - **Auto** (`AutoRouter`, `ModelProfile`, `ModelHealth`, `ChatEngine.race`):
-    - **Best model for the task:** the web's scoring, ported.
-    - **Latency:** a first-token EWMA learned on the device, a free backup raced against a slow start (free providers only, so no cost), one shared URLSession, and connections warmed when the composer gets focus.
-    - **Fallback:** any failure before the answer, including errors inside the stream, moves on at once. Before, only errors raised when the stream opened did, so fallback never ran. A refused key skips that whole provider. Adaptive first-word deadlines apply, plus a stall timeout, a 60 s no-answer budget and at most 6 attempts.
-  - **Screens:**
-    - The model picker has search, favourites (swipe or context menu) and traits.
-    - Providers are grouped into Connected, Free to start and Paid per use, each with a "Get a key" link.
-    - Reasoning shows as "Thinking…", then a collapsible "Thought process". It is synced as `thinking`.
-  - **Checks:** LumenCore has 195 tests, including `ReplyRaceTests`. All four simulator shards passed on the merged head.
-  - **Not verified:**
-    - Warm-up is skipped in the fixture build, so it is untested. Real providers' streams, Auto's timings and the hedge are covered only by fakes until the phone.
-    - One CI run's connect test stalled for 32 s while typing and sent a cut-off message. It passed on the rerun and looks like the known simulator stall; if it recurs, investigate.
-- **The source is now called "Lumen"** (#168), not "Lumen Native". The source identifier `io.github.seifonyx.lumen.native.source` is unchanged, so anyone who already added the source keeps it. `publish.py` keeps the source's own name.
-- **Faster native CI (#166, merged 2026-12-18):** shards run the build's `.xctestrun`, so they skip `brew install xcodegen` and Swift package resolution. That saves about 3.5–5 min per shard; the slowest shard went from 30.2 to 25.2 min.
-  - Test times are noisy, and one test can differ 2x between runs. Compare shard groups on the same iPhone size. The original sync/features split is balanced within noise.
-  - **Waiting for a Mac is still the biggest variable:** 20–26 min on three of today's runs. The account has 5 concurrent macOS jobs, and Vesper's keeper holds one around the clock.
-  - A one-Mac keeper for Lumen was measured and rejected: about 110 min, against about 30.
-  - Remaining per-shard overhead:
-    - about 1.5 min of the first `xcodebuild -version` waiting on the simulator boot
-    - about 70 s for `npx firebase-tools` and the emulators
-    - about 50 s for seeding and `simctl list`, then about 60 s for `simctl install`
-- **Known:** a merge that touches `ios/**` without a version bump (CI-only changes) makes main's `Publish native SideStore build` fail. `publish.py` refuses with "already published from another commit; bump MARKETING_VERSION", nothing is republished, and the run shows red. That happened for #166.
+- **Released 2026-12-18:** 0.8.0 "Sections" (PR #175) and 0.8.1 (PR #176: 44-point top buttons; Recent/Favourites model rows got their own identifiers, `model-recent-…`/`model-favourite-…`, after 0.8.0's post-release UI run found duplicate matches). Both live in the SideStore feed. Release order: main publishes once "Verify the release IPA" passes, UI shards report after (`reuse_pr_run.py`); `full-tests` label runs all four shards.
+- **In progress: 0.9.0, branch `native/sidebar-tabs-0.9.0`,** from the owner's plan after the mockups (canvas https://claude.ai/artifact/3t74WenFpfo3ehipKRNgkh) and a screen recording of Claude's tab bar:
+  - Tabs (`LumenTabBar.swift`, `RootView`): Chat, Projects and Library are full pages with a glass tab bar at the foot (open tab's pill shows its name; swipe along the bar; touch and hold for recent chats/projects), like Claude's Nov 2026 redesign, not inside the sidebar (owner corrected the first build). The chat stack stays alive behind other tabs (opacity + accessibilityHidden); Projects (`ProjectsPage`, its own `projectPath`) and Library are built when shown. The bar hides for the keyboard and pushed pages; any chat opened from anywhere switches to the Chat tab (`perform`).
+  - Sidebar (`SidebarView.swift`): chats only. Header "Chats" with search and account (Settings) circles; New chat capsule at the foot (accent).
+  - Sections: plain headings like Recents (name + chevron), no tiles or chips; "+" by Recents makes one; moving is still touch-and-hold › Move to section, or drag.
+  - Model picker: title tap opens `ModelSwitcher` (popover: Auto, 3 recent, All models › full sheet). The sheet's filter chips became one menu (`modelFilter`, single choice); no "best of yours" cards; long-press › Details opens `ModelDetailsSheet`.
+  - Provider icons: `ios/scripts/provider_icons.py` writes the web's vendored marks into `Assets.xcassets/ProviderIcons` (template SVG); `ProviderMark` draws them mono on a neutral tile. Licence shown in Settings › About › Acknowledgements.
+  - Colour: global tint is ink, switches use system green (`LumenSwitchStyle`), selection grey is neutral; Lumen's accent stays on Send, the sidebar action, primary buttons and message links.
+  - Not verified: only `swiftc -parse` ran locally (all changed files parse); the app compiles only on CI. UI tests updated for tabs (`tab-chat|projects|library`, `projectsNewProject`), the switcher (`openModelPicker` taps `modelSwitcherAll`), and sidebar-open checks now use `openSettings`.
+  - **Idle fix (found by the full run):** `FrameWatch`'s CADisplayLink ran every frame forever, so XCTest waited ~60 s for idle after many steps (the 0.8.1 and 0.9 timeouts) and the phone stayed at full refresh rate. It now runs only ~4 s after a screen change, scroll or sidebar slide, and while a reply streams. Toolbar glass now sits on the buttons (no separately sized glass shapes). Tab text scales with Dynamic Type (icons only at accessibility sizes; audit flagged the cap). Re-tapping the open tab pops to its first page.
+  - **Run 2 (20833eda):** regular/features passed with no idle stalls. compact/sync still stalled ~60 s after each touch-and-hold on a chat row (draggable + context menu): UI tests now launch with `--lumen-no-drag` (rows stay draggable in the app). The project test goes back from the reopened project (its page has no tab bar). Run 3 (fa01ce43): compact/features, regular/sync and regular/features UI all passed (no stalls); only the post-run server check failed (Auto may answer with either fixture model, now accepted, fd7f48a4). Full run pending.
+  - **Next:** push, PR with `full-tests`, fix compile errors CI finds, merge on "Verify the release IPA", check feed. Then: UI tests start signed in (launch argument).
 
 ## 0.6.3, updates inside Lumen (released 2026-12-18)
 

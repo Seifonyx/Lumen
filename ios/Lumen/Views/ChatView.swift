@@ -126,6 +126,7 @@ struct ChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(LumenPalette.canvas)
+            .onScrollPhaseChange { _, phase in if phase != .idle { AppDiagnostics.motion() } }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
             } action: { _, height in
@@ -306,8 +307,8 @@ struct ChatView: View {
                     .font(.subheadline)
                     .foregroundStyle(LumenPalette.muted)
                 Button("Choose a model", action: chooseModel)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(LumenPalette.accent)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(LumenPalette.ink)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("emptyChooseModel")
             }
@@ -423,9 +424,10 @@ struct ChatView: View {
                 Button(action: send) {
                     Image(systemName: "arrow.up")
                         .font(.callout.weight(.semibold))
-                        .foregroundStyle(canSend ? LumenPalette.canvas : LumenPalette.muted)
+                        .foregroundStyle(canSend ? LumenPalette.accentOnFill : LumenPalette.muted)
                         .frame(width: sendSize, height: sendSize)
-                        .background(canSend ? LumenPalette.ink : LumenPalette.elevated, in: Circle())
+                        // Lumen's colour, kept for the one button a chat is for.
+                        .background(canSend ? LumenPalette.accent : LumenPalette.elevated, in: Circle())
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.plain)
@@ -452,7 +454,7 @@ struct ChatView: View {
                 .foregroundStyle(listening ? LumenPalette.canvas : LumenPalette.muted)
                 .symbolEffect(.variableColor.iterative, options: .repeating, isActive: listening && !reduceMotion)
                 .frame(width: sendSize, height: sendSize)
-                .background(listening ? LumenPalette.accent : .clear, in: Circle())
+                .background(listening ? LumenPalette.ink : .clear, in: Circle())
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }

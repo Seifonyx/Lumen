@@ -23,7 +23,12 @@ struct MessageContent: View {
 
 @MainActor private func inline(_ text: String) -> AttributedString {
     if let hit = inlineCache[text] { return hit }
-    let value = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    var value = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    // Links stay findable now that controls take the text colour: underlined, in Lumen's colour.
+    for range in value.runs.filter({ $0.link != nil }).map(\.range) {
+        value[range].underlineStyle = Text.LineStyle.single
+        value[range].foregroundColor = LumenPalette.accent
+    }
     if inlineCache.count > 2_000 { inlineCache.removeAll() }
     inlineCache[text] = value
     return value

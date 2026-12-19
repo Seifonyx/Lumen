@@ -45,10 +45,14 @@ import GoogleSignIn
                     UpdateSheet(update: update)
                         .environment(runtime.updater)
                         .preferredColorScheme(preferredScheme)
-                        .tint(LumenPalette.accent)
+                        .tint(LumenPalette.ink)
+                        .toggleStyle(LumenSwitchStyle())
                 }
                 .preferredColorScheme(preferredScheme)
-                .tint(LumenPalette.accent)
+                // Ordinary controls (Back, Done, menus) take the text colour: Lumen's own colour is kept for the
+                // few buttons that matter on each screen, such as Send.
+                .tint(LumenPalette.ink)
+                .toggleStyle(LumenSwitchStyle())
                 .task { await runtime.start() }
                 .task { await runtime.updater.start() }
                 .onChange(of: runtime.auth.currentUser?.id) { _, _ in runtime.accountChanged() }

@@ -39,9 +39,9 @@ struct SectionEditorSheet: View {
                     HStack(spacing: 14) {
                         Image(systemName: symbol)
                             .font(.title3.weight(.semibold))
-                            .foregroundStyle(LumenPalette.accent)
+                            .foregroundStyle(LumenPalette.ink)
                             .frame(width: 48, height: 48)
-                            .background(LumenPalette.selection, in: .rect(cornerRadius: 14, style: .continuous))
+                            .background(LumenPalette.elevated, in: .rect(cornerRadius: 14, style: .continuous))
                             .contentTransition(.symbolEffect(.replace))
                             .accessibilityHidden(true)
                         TextField("Section name", text: $name)
@@ -65,9 +65,9 @@ struct SectionEditorSheet: View {
                                 } label: {
                                     Image(systemName: option)
                                         .font(.body.weight(.medium))
-                                        .foregroundStyle(chosen ? LumenPalette.accentOnFill : LumenPalette.ink)
+                                        .foregroundStyle(chosen ? LumenPalette.canvas : LumenPalette.ink)
                                         .frame(maxWidth: .infinity, minHeight: 46)
-                                        .background(chosen ? LumenPalette.accent : LumenPalette.surface,
+                                        .background(chosen ? LumenPalette.ink : LumenPalette.surface,
                                                     in: .rect(cornerRadius: 12, style: .continuous))
                                         .overlay {
                                             RoundedRectangle(cornerRadius: 12, style: .continuous)

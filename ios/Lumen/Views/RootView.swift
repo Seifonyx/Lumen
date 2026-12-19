@@ -91,20 +91,28 @@ struct RootView: View {
                         ToolbarItem(placement: .topBarLeading) { sidebarButton }
                             .sharedBackgroundVisibility(.hidden)
                         ToolbarItem(placement: .topBarTrailing) {
+                            // A new, empty chat offers Temporary chat and has nothing to leave; a chat with messages
+                            // offers New chat. A temporary chat keeps its lit eye, to show it and to leave it.
+                            let fresh = engine.currentConversation.messages.isEmpty
+                            let both = engine.isTemporary && !fresh
                             HStack(spacing: 0) {
-                                LumenBarButton(title: engine.isTemporary ? "Leave temporary chat" : "Temporary chat",
-                                               symbol: engine.isTemporary ? "eye.slash.fill" : "eye.slash",
-                                               active: engine.isTemporary) {
-                                    if engine.isTemporary { requestNewChat() }
-                                    else { request(.temporary) }
+                                if fresh || engine.isTemporary {
+                                    LumenBarButton(title: engine.isTemporary ? "Leave temporary chat" : "Temporary chat",
+                                                   symbol: engine.isTemporary ? "eye.slash.fill" : "eye.slash",
+                                                   active: engine.isTemporary) {
+                                        if engine.isTemporary { requestNewChat() }
+                                        else { request(.temporary) }
+                                    }
+                                    .accessibilityIdentifier("newTemporaryChat")
+                                    .accessibilityHint("Temporary chats are not added to your conversation history.")
                                 }
-                                .accessibilityIdentifier("newTemporaryChat")
-                                .accessibilityHint("Temporary chats are not added to your conversation history.")
-                                LumenBarButton(title: "New chat", symbol: "square.and.pencil", action: requestNewChat)
-                                    .accessibilityIdentifier("newChat")
-                                    .keyboardShortcut("n", modifiers: .command)
+                                if !fresh {
+                                    LumenBarButton(title: "New chat", symbol: "square.and.pencil", action: requestNewChat)
+                                        .accessibilityIdentifier("newChat")
+                                        .keyboardShortcut("n", modifiers: .command)
+                                }
                             }
-                            .padding(.horizontal, 3)
+                            .padding(.horizontal, both ? 3 : 0)
                             // Glass on the pair itself, sized by it, not a separately sized shape behind it.
                             .glassEffect(.regular, in: .capsule)
                         }
@@ -169,6 +177,7 @@ struct RootView: View {
                     NavigationStack(path: $projectPath) {
                         ProjectsPage(engine: engine, projects: sync.projects, signedIn: auth.currentUser != nil,
                                      open: { projectPath.append($0) }, newProject: { projectEditor = .new() })
+                            .modifier(TabBarRoom())
                             .toolbar {
                                 ToolbarItem(placement: .topBarLeading) { sidebarButton }
                                     .sharedBackgroundVisibility(.hidden)
@@ -187,6 +196,7 @@ struct RootView: View {
                         LibraryView(engine: engine) { id in
                             if let chat = engine.savedConversations.first(where: { $0.id == id }) { requestOpenConversation(chat) }
                         }
+                        .modifier(TabBarRoom())
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) { sidebarButton }
                                 .sharedBackgroundVisibility(.hidden)
@@ -195,9 +205,11 @@ struct RootView: View {
                     .transition(.opacity)
                 }
                 }
-                // The tab bar sits under each page's own bottom (the composer, New project), and steps aside for
-                // the keyboard and for pages opened from a tab.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
+                // The tab bar lies over the foot of the page, and each page leaves room for it (lumenTabBarRoom)
+                // under its own bottom: a safe-area inset out here never reached inside the navigation stacks, so
+                // the bar covered the composer. It steps aside for the keyboard and for pages opened from a tab.
+                .environment(\.lumenTabBarRoom, showsTabBar ? LumenTabBar.room : 0)
+                .overlay(alignment: .bottom) {
                     if showsTabBar {
                         LumenTabBar(selection: $tab, shortcuts: shortcuts) { tab in
                             switch tab {
@@ -206,8 +218,7 @@ struct RootView: View {
                             case .library: break
                             }
                         }
-                            .padding(.top, 6)
-                            .padding(.bottom, 2)
+                            .ignoresSafeArea(.keyboard)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -508,5 +519,15 @@ private struct CardCorners: Shape {
         var path = Path(rect)
         path.addRoundedRect(in: rect, cornerSize: CGSize(width: radius, height: radius), style: .continuous)
         return path
+    }
+}
+
+/// Leaves room at the foot of a tab's first page for the tab bar, under the page's own bottom controls.
+private struct TabBarRoom: ViewModifier {
+    @Environment(\.lumenTabBarRoom) private var room
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: room).allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 }

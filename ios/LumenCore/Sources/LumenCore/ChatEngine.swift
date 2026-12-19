@@ -699,6 +699,7 @@ public struct HistoryLoadTicket: Sendable {
         var lastChunk: ContinuousClock.Instant?
         var slowestGap = Duration.zero
         var firstWordAt: Duration?
+        var retried = false
         var citations: [WebCitation] = []
         let reply = Diagnostics.hash(replyID)
         Diagnostics.log(.reply, "start", ["reply": reply, "auto": auto, "layout": order != nil, "pace": "\(pace)", "first": attempts[0].model.key,
@@ -723,7 +724,8 @@ public struct HistoryLoadTicket: Sendable {
             let expected = snapshot.expectedFirstToken(model) + (model.reasonsBeforeAnswering ? 4 : 0)
             return min(cap, max(timings.shortestHedge, .milliseconds(Int((expected * 2.5 + 0.5) * 1000))))
         }
-        func launch(_ attempt: ReplyAttempt, why: String) {
+        func launch(_ attempt: ReplyAttempt, why: String, plain: Bool = false) {
+            let tools = plain ? ReplyTools.none : tools
             serial += 1
             launched += 1
             let id = serial
@@ -787,6 +789,13 @@ public struct HistoryLoadTicket: Sendable {
                 running[other] = nil
             }
             guard running.isEmpty else { return }
+            // The model you chose gets one more go, on a new request without the web tools: a dropped connection or
+            // a search that went wrong (Gemini sometimes thinks and never answers) usually works the second time.
+            if !auto, !retried, [.overloaded, .network, .timedOut, .empty, .rejected].contains(kind) {
+                retried = true
+                launch(run.attempt, why: "retry", plain: true)
+                return
+            }
             guard auto, order?.moveOnFailure ?? true, clock.now - start < timings.noAnswerBudget, launchNext() else {
                 outcome = .failure(failureMessage()); return
             }
@@ -861,12 +870,13 @@ public struct HistoryLoadTicket: Sendable {
                     outcome = .success
                 } else if winner == nil, running[id] != nil {
                     // Finished without a word. With nowhere else to go, an empty reply is still the reply.
-                    if auto { failBeforeAnswer(id, ProviderRequestError.emptyResponse) } else { outcome = .success }
+                    failBeforeAnswer(id, ProviderRequestError.emptyResponse)
                 }
             case .failed(let id, let error):
                 if id == winner {
                     // Thinking but no answer yet: another model can still give one from the start.
-                    if auto && (order?.moveOnFailure ?? true) && currentConversation.messages[i].content.isEmpty && ReplyFailure.classify(error) != .cancelled {
+                    if (auto && (order?.moveOnFailure ?? true) || !auto && !retried) && currentConversation.messages[i].content.isEmpty
+                        && ReplyFailure.classify(error) != .cancelled {
                         winner = nil
                         currentConversation.messages[i].thinking = nil
                         citations = []
@@ -1391,7 +1401,7 @@ public struct ReplyTimings: Sendable {
     public var heavyFirstWord: Duration = .seconds(40)
     public var shortestFirstWord: Duration = .seconds(5)
     /// A model chosen by hand has nothing to fall back to, so it gets longer.
-    public var manualFirstWord: Duration = .seconds(90)
+    public var manualFirstWord: Duration = .seconds(40)
     public var quickHedge: Duration = .seconds(3)
     public var normalHedge: Duration = .seconds(6)
     public var heavyHedge: Duration = .seconds(12)

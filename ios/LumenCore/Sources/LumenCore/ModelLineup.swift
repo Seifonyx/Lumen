@@ -7,8 +7,16 @@ import Foundation
 /// - a model goes when the same line is listed a whole generation newer ("gemini-2.0-flash" beside "gemini-3-flash");
 /// - a few long-retired families that some providers still list are dropped outright.
 public enum ModelLineup {
+    /// Only models that hold a conversation: safety classifiers, embeddings and speech models answer a chat
+    /// request with an error (Groq's prompt guard, a 400), so they never reach the list or Auto, even from an
+    /// older saved list.
+    public static func chats(_ model: AIModel) -> Bool {
+        model.id.range(of: #"guard|safeguard|shield|moderation|content-safety|embed|rerank|whisper|tts|transcribe|speech|playai|orpheus|-audio|realtime|classifier|reward"#,
+                       options: [.regularExpression, .caseInsensitive]) == nil
+    }
+
     public static func current(_ models: [AIModel]) -> [AIModel] {
-        let listed = models.filter { !retired($0) }
+        let listed = models.filter { !retired($0) && chats($0) }
         // One entry per model: the shortest ID among a stable name and its snapshots and aliases.
         var best: [String: AIModel] = [:]
         for model in listed {

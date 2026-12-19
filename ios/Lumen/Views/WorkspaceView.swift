@@ -84,16 +84,30 @@ struct ModelTraitsLine: View {
     }
     var body: some View {
         if !parts.isEmpty {
-            HStack(spacing: 8) {
-                ForEach(parts) { part in
-                    if let symbol = part.symbol { Label(part.id, systemImage: symbol).labelStyle(.titleAndIcon) } else { Text(part.id) }
-                }
+            // Every word when they fit; otherwise the traits as their symbols alone, never words cut to "Ir…".
+            ViewThatFits(in: .horizontal) {
+                line(words: true)
+                line(words: false)
             }
             .font(.caption)
             .foregroundStyle(LumenPalette.muted)
-            .lineLimit(1)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(parts.map(\.id).joined(separator: ", "))
         }
+    }
+
+    private func line(words: Bool) -> some View {
+        HStack(spacing: words ? 8 : 10) {
+            ForEach(parts) { part in
+                if let symbol = part.symbol {
+                    if words { Label(part.id, systemImage: symbol).labelStyle(.titleAndIcon) } else { Image(systemName: symbol) }
+                } else {
+                    Text(part.id)
+                }
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 

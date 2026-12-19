@@ -242,6 +242,7 @@ struct RootView: View {
                 .offset(x: width * sidebarProgress)
             }
             .simultaneousGesture(sidebarDrag(width: width, height: geometry.size.height), isEnabled: atTabRoot || sidebarOpen)
+            .coordinateSpace(.named(SidebarSwipeExclusions.space))
             .onChange(of: dragging) { _, active in
                 // A drag the system took over (a scroll, a sheet) never ends normally: settle where it is.
                 guard !active else { return }
@@ -385,7 +386,9 @@ struct RootView: View {
                     let horizontal = abs(dx) > abs(dy) * 1.4
                     // A swipe along the tab bar moves between tabs; it doesn't open the sidebar.
                     let onTabBar = !sidebarOpen && showsTabBar && gesture.startLocation.y > height - 80
-                    guard horizontal, !onTabBar, (sidebarOpen && dx < 0) || (!sidebarOpen && dx > 0 && atTabRoot) else { return }
+                    // Nor does a swipe that starts on a table or code, which scroll sideways themselves.
+                    let onScroller = !sidebarOpen && SidebarSwipeExclusions.contains(gesture.startLocation)
+                    guard horizontal, !onTabBar, !onScroller, (sidebarOpen && dx < 0) || (!sidebarOpen && dx > 0 && atTabRoot) else { return }
                     dragStart = sidebarProgress
                     composerFocused = false
                     var instant = Transaction(); instant.disablesAnimations = true

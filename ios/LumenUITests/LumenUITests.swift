@@ -85,21 +85,56 @@ final class LumenUITests: XCTestCase {
         if let name { capture(name) }
     }
 
-    /// The tray has no Done: it closes with a swipe down, as sheets do.
+    /// The tray has no Done: it closes like any sheet, by tapping the chat above it or dragging it down.
     private func closeModels() {
         let bar = app.navigationBars["Models"]
         for _ in 0..<3 where bar.exists {
-            bar.swipeDown(velocity: .fast)
+            if bar.frame.minY > app.frame.height * 0.3 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+            } else {
+                let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+                start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)),
+                            withVelocity: .fast, thenHoldForDuration: 0)
+            }
             if bar.waitForNonExistence(timeout: 3) { return }
         }
-        XCTAssertFalse(bar.exists, "A swipe down must close the model tray")
+        XCTAssertFalse(bar.exists, "Tapping above the tray or dragging it down must close it")
+    }
+
+    /// Scrolls the tray (pulling it up first) until a row exists: the list builds rows only as they come into view.
+    private func reveal(_ element: XCUIElement) {
+        for _ in 0..<6 where !clearOfSearch(element) {
+            app.collectionViews.firstMatch.swipeUp()
+            _ = element.waitForExistence(timeout: 1)
+        }
+    }
+
+    /// On screen and above the search field at the tray's foot (XCTest counts a row under it as hittable).
+    private func clearOfSearch(_ element: XCUIElement) -> Bool {
+        guard element.exists, element.isHittable else { return false }
+        let search = app.searchFields.firstMatch
+        return !search.exists || element.frame.maxY <= search.frame.minY - 4
+    }
+
+    /// Opens a chat row's menu and picks from it. A press can land as a tap while the sidebar is still settling
+    /// (after a sheet closes), which opens the chat instead: then open the sidebar and press again.
+    private func chooseFromMenu(of row: XCUIElement, _ item: String) {
+        for attempt in 0..<3 {
+            if attempt > 0, !app.buttons["sidebarNewChat"].exists { openSidebar() }
+            _ = row.waitForExistence(timeout: 5)
+            row.press(forDuration: 1)
+            let button = app.buttons[item]
+            if button.waitForExistence(timeout: 3) { button.tap(); return }
+        }
+        XCTFail("A chat's menu must offer \(item)")
     }
 
     /// Taps a model in the list, scrolling it into view first: in the half-height sheet a row can sit
     /// beneath the floating search field.
     private func tapModel(_ model: XCUIElement) {
-        XCTAssertTrue(model.waitForExistence(timeout: 10))
-        for _ in 0..<4 where !model.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        if !model.waitForExistence(timeout: 5) { reveal(model) }
+        XCTAssertTrue(model.waitForExistence(timeout: 5))
+        reveal(model)
         // A tap while the list is still coasting from the swipe only stops it: tap again until the list closes.
         for _ in 0..<3 {
             model.tap()
@@ -405,6 +440,8 @@ final class LumenUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(45)
         var reloads = 0
         while !model.exists && Date() < deadline {
+            reveal(model)
+            if model.exists { break }
             if reload.exists && reload.isEnabled && reloads < 2 {
                 reload.tap()
                 reloads += 1
@@ -666,8 +703,7 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Recovery notes from last winter"].waitForExistence(timeout: 60),
                       "Opening a synced chat must eventually load its message documents")
         app.buttons["openSidebar"].tap()
-        row.press(forDuration: 1)
-        app.buttons["Rename"].tap()
+        chooseFromMenu(of: row, "Rename")
         let name = app.textFields["conversationName"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
@@ -675,11 +711,10 @@ final class LumenUITests: XCTestCase {
         name.typeText("Renamed training chat")
         app.buttons["saveConversationName"].tap()
         XCTAssertTrue(app.staticTexts["Renamed training chat"].waitForExistence(timeout: 5))
-        row.press(forDuration: 1)
-        app.buttons["Pin"].tap()
+        _ = app.textFields["conversationName"].waitForNonExistence(timeout: 5)
+        chooseFromMenu(of: row, "Pin")
         // Sections: make one from a chat's menu, which moves the chat into it; fold it away and back.
-        row.press(forDuration: 1)
-        app.buttons["Move to section"].tap()
+        chooseFromMenu(of: row, "Move to section")
         app.buttons["New section…"].tap()
         let sectionName = app.textFields["sectionName"]
         XCTAssertTrue(sectionName.waitForExistence(timeout: 5))
@@ -694,8 +729,7 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "A folded section hides its chats")
         section.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.press(forDuration: 1)
-        app.buttons["Archive"].tap()
+        chooseFromMenu(of: row, "Archive")
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
         app.buttons["sidebarSearchButton"].tap()
         XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))

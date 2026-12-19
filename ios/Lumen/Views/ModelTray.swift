@@ -123,6 +123,10 @@ struct ModelTray: View {
         .onChange(of: query) { _, text in
             if !text.isEmpty && detent != .large { withAnimation(reduceMotion ? nil : .snappy) { detent = .large } }
         }
+        // A layout needs the room: its list, the wait, and the keyboard for its name.
+        .onChange(of: editing) { _, target in
+            if target != nil && detent != .large { withAnimation(reduceMotion ? nil : .snappy) { detent = .large } }
+        }
     }
 
     // MARK: Auto and layouts

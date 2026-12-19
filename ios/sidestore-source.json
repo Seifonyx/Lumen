@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.10.1",
+          "date": "2026-12-19",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.10.1/Lumen.ipa",
+          "size": 8352940,
+          "sha256": "6f7f70bf4b75517e5b8114a532bedb121548084b2061f90f0aeab3685dbd9f82",
+          "minOSVersion": "26.0",
+          "localizedDescription": "A roomier message box with names that fit, a simpler model tray, and Providers by its name.\n\n\u2022 The bottom of the message box no longer fades away behind the tabs: you see its full rounded outline and shadow.\n\u2022 The +, the model, the microphone and Send sit further in from the box's edges, with the corners curving evenly around them.\n\u2022 Model names fit in the message box: the full name, without catalogue details like \"Instruct\" or a release date.\n\u2022 The model tray goes straight from Auto and your layouts to every model. Favourites is always in the filter menu.\n\u2022 Router is now called Providers, and the tray's button for it shows what it opens.\n\u2022 Adding a model to a layout opens a short searchable list right in the layout, instead of a separate page that could stop responding."
+        },
+        {
           "version": "0.10.0",
           "date": "2026-12-19",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.10.0/Lumen.ipa",

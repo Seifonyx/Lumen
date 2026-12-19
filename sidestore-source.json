@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.11.1",
+          "date": "2026-12-19",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.11.1/Lumen.ipa",
+          "size": 8906741,
+          "sha256": "36b2d6222015726377ceb272d640923883a29569a6be4e14b72806d7a8ce541c",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Glass under the message box, a clearer model tray, better-looking replies, and Gemini replies that don't hang.\n\n\u2022 The chat scrolls on under the message box and tabs, behind frosted glass down to the screen's edge.\n\u2022 The model tray shows two whole cards side by side. Auto and layouts are tiles; providers are a list under them.\n\u2022 The provider you're using stays closed, with a check and the model's name in its header.\n\u2022 Source numbers sit apart from the words and read \"1, 2\". List numbers line up, and nested lists indent evenly.\n\u2022 Tables have a shaded header, a line under each row, and right-aligned numbers.\n\u2022 Swiping across a table or code scrolls it instead of opening the sidebar.\n\u2022 A Gemini reply that thinks but never answers is asked again without web search, instead of waiting and showing nothing.\n\u2022 Safety, speech and embedding models no longer appear in the list or get picked by Auto."
+        },
+        {
           "version": "0.11.0",
           "date": "2026-12-19",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.11.0/Lumen.ipa",

@@ -131,7 +131,7 @@ public struct FileModelCatalogCache: ModelCatalogCache {
         // Last time's models, so Auto works before the providers answer. A refresh replaces them.
         let keysRead = ContinuousClock.now
         if let cached = cache?.load(accountID: id) {
-            models = cached.filter { credentials[$0.providerId] != nil }
+            models = ModelLineup.current(cached.filter { credentials[$0.providerId] != nil })
             connected = Set(models.map(\.providerId))
         }
         reindex()

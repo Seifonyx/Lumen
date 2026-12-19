@@ -39,7 +39,10 @@ struct ModelTray: View {
 
     var body: some View {
         let health = self.health, favourites = self.favourites
-        let all = connections.models
+        // Models the provider said are gone stay hidden, unless you starred or are using one.
+        let all = connections.models.filter {
+            !health.unavailable.contains($0.key) || favourites.contains($0.key) || $0 == engine.selectedModel
+        }
         let shown = all.filter { matches($0, health, favourites) }
         // Favourites is always offered (it explains itself when empty); the rest only when some model fits.
         let available = ModelFilter.allCases.filter { option in
@@ -62,21 +65,11 @@ struct ModelTray: View {
                         } header: { header(shown.count == 1 ? "1 model" : "\(shown.count) models") }
                     }
                 } else if !shown.isEmpty {
-                    Section {} header: {
-                        HStack {
-                            header("All models")
-                            Spacer()
-                            Text(providerCount(shown))
-                                .font(.footnote)
-                                .foregroundStyle(LumenPalette.muted)
-                                .textCase(nil)
-                        }
-                    }
                     providerSections(shown: shown, total: all.count, health: health, favourites: favourites)
                 }
                 emptyStates(shown: shown, all: all)
             }
-            .listSectionSpacing(12)
+            .listSectionSpacing(10)
             .scrollContentBackground(.hidden)
             .background(LumenPalette.canvas)
             .searchable(text: $query, prompt: all.isEmpty ? "Search" : "Search \(all.count) models")
@@ -182,7 +175,7 @@ struct ModelTray: View {
             card(selected: autoModel) {
                 VStack(alignment: .leading, spacing: 6) {
                     cardTitle("Auto", symbol: "sparkles", selected: autoModel)
-                    Text("Picks from all \(count), each message")
+                    Text("Best of \(count)")
                         .font(.footnote)
                         .foregroundStyle(LumenPalette.muted)
                         .lineLimit(3)
@@ -250,14 +243,7 @@ struct ModelTray: View {
             editing = LayoutEditTarget(layout: ModelLayout(name: "", models: modelInUse.map { [$0.key] } ?? []), isNew: true)
         } label: {
             card(selected: false, dashed: true) {
-                VStack(alignment: .leading, spacing: 6) {
-                    cardTitle("New layout", symbol: "plus", selected: false)
-                    Text("Your models in order, with fallbacks")
-                        .font(.footnote)
-                        .foregroundStyle(LumenPalette.muted)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                cardTitle("New layout", symbol: "plus", selected: false)
             }
         }
         .buttonStyle(LumenPressStyle())
@@ -304,11 +290,6 @@ struct ModelTray: View {
 
     // MARK: Lists
 
-    private func providerCount(_ models: [AIModel]) -> String {
-        let providers = Set(models.map(\.providerId)).count
-        return "\(models.count) · \(providers) \(providers == 1 ? "provider" : "providers")"
-    }
-
     private func matches(_ model: AIModel, _ health: ModelHealthSnapshot, _ favourites: Set<String>) -> Bool {
         let text = query.isEmpty || model.name.localizedCaseInsensitiveContains(query) || model.id.localizedCaseInsensitiveContains(query)
             || (model.provider?.name.localizedCaseInsensitiveContains(query) ?? false)
@@ -327,17 +308,25 @@ struct ModelTray: View {
         }
     }
 
+    /// Each provider is its own card: its name heads the card, its models follow, so where one provider ends and
+    /// the next begins is never in doubt, open or closed. Providers you use come first.
     @ViewBuilder private func providerSections(shown: [AIModel], total: Int, health: ModelHealthSnapshot, favourites: Set<String>) -> some View {
-        ForEach(AIProviderID.allCases) { provider in
-            let models = shown.filter { $0.providerId == provider.rawValue }
-            if !models.isEmpty {
-                let open = isOpen(provider, total: total)
-                Section {
-                    if open {
-                        ForEach(models, id: \.key) { model in row(model, showProvider: false, health: health, favourites: favourites) }
-                    }
-                } header: {
-                    providerHeader(provider, count: models.count, open: open)
+        let groups = Dictionary(grouping: shown, by: \.providerId)
+        let inUse = engine.selectedModel?.providerId
+        let order = AIProviderID.allCases.filter { groups[$0.rawValue] != nil }.enumerated().sorted { lhs, rhs in
+            let left = lhs.element.rawValue == inUse ? 0 : 1, right = rhs.element.rawValue == inUse ? 0 : 1
+            return left == right ? lhs.offset < rhs.offset : left < right
+        }.map(\.element)
+        ForEach(order) { provider in
+            let models = groups[provider.rawValue] ?? []
+            let open = isOpen(provider, total: total)
+            Section {
+                providerHeader(provider, models: models, open: open)
+                    .listRowBackground(LumenPalette.elevated)
+                    .listRowSeparator(open ? .visible : .hidden, edges: .bottom)
+                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+                if open {
+                    ForEach(models, id: \.key) { model in row(model, showProvider: false, health: health, favourites: favourites) }
                 }
             }
         }
@@ -402,21 +391,15 @@ struct ModelTray: View {
         .accessibilityIdentifier("modelFilter")
     }
 
-    private func providerHeader(_ provider: AIProviderID, count: Int, open: Bool) -> some View {
-        Button { toggle(provider) } label: {
-            HStack(spacing: 10) {
-                ProviderMark(id: provider.rawValue, name: provider.name)
+    private func providerHeader(_ provider: AIProviderID, models: [AIModel], open: Bool) -> some View {
+        let count = models.count
+        return Button { toggle(provider) } label: {
+            HStack(spacing: 12) {
+                ProviderMark(id: provider.rawValue, name: provider.name, size: 30)
                 Text(provider.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(LumenPalette.ink)
-                if provider.freeTier {
-                    Text("Free")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(LumenPalette.muted)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(LumenPalette.elevated, in: .capsule)
-                }
+                    .lineLimit(1)
                 Spacer(minLength: 4)
                 Text(count, format: .number)
                     .font(.footnote.weight(.medium).monospacedDigit())
@@ -426,13 +409,12 @@ struct ModelTray: View {
                     .foregroundStyle(LumenPalette.muted)
                     .rotationEffect(.degrees(open ? 90 : 0))
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .textCase(nil)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(provider.name)\(provider.freeTier ? ", free" : ""), \(count) \(count == 1 ? "model" : "models")")
+        .accessibilityLabel("\(provider.name), \(count) \(count == 1 ? "model" : "models")")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityIdentifier("modelProvider-" + provider.rawValue)
@@ -458,7 +440,7 @@ struct ModelTray: View {
                             Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow).accessibilityHidden(true)
                         }
                     }
-                    ModelTraitsLine(model: model, fast: fast, provider: showProvider ? model.provider?.name : nil)
+                    ModelTraitsLine(model: model, fast: fast, provider: showProvider ? model.provider?.name : nil, free: model.isFree)
                 }
                 Spacer(minLength: 6)
                 if let measured {
@@ -475,7 +457,8 @@ struct ModelTray: View {
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.vertical, 3)
+            .padding(.vertical, 4)
+            .padding(.leading, showProvider ? 0 : 42)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

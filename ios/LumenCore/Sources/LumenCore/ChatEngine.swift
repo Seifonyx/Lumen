@@ -704,7 +704,7 @@ public struct HistoryLoadTicket: Sendable {
             var pick: Int?
             for index in queue.indices {
                 let candidate = queue[index]
-                if usable(candidate) && candidate.model.provider?.freeTier == true && !busy.contains(candidate.model.providerId) { pick = index; break }
+                if usable(candidate) && candidate.model.isFree && !busy.contains(candidate.model.providerId) { pick = index; break }
             }
             guard let index = pick else { return }
             let attempt = queue.remove(at: index)

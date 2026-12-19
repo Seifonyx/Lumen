@@ -91,20 +91,28 @@ struct RootView: View {
                         ToolbarItem(placement: .topBarLeading) { sidebarButton }
                             .sharedBackgroundVisibility(.hidden)
                         ToolbarItem(placement: .topBarTrailing) {
+                            // A new, empty chat offers Temporary chat and has nothing to leave; a chat with messages
+                            // offers New chat. A temporary chat keeps its lit eye, to show it and to leave it.
+                            let fresh = engine.currentConversation.messages.isEmpty
+                            let both = engine.isTemporary && !fresh
                             HStack(spacing: 0) {
-                                LumenBarButton(title: engine.isTemporary ? "Leave temporary chat" : "Temporary chat",
-                                               symbol: engine.isTemporary ? "eye.slash.fill" : "eye.slash",
-                                               active: engine.isTemporary) {
-                                    if engine.isTemporary { requestNewChat() }
-                                    else { request(.temporary) }
+                                if fresh || engine.isTemporary {
+                                    LumenBarButton(title: engine.isTemporary ? "Leave temporary chat" : "Temporary chat",
+                                                   symbol: engine.isTemporary ? "eye.slash.fill" : "eye.slash",
+                                                   active: engine.isTemporary) {
+                                        if engine.isTemporary { requestNewChat() }
+                                        else { request(.temporary) }
+                                    }
+                                    .accessibilityIdentifier("newTemporaryChat")
+                                    .accessibilityHint("Temporary chats are not added to your conversation history.")
                                 }
-                                .accessibilityIdentifier("newTemporaryChat")
-                                .accessibilityHint("Temporary chats are not added to your conversation history.")
-                                LumenBarButton(title: "New chat", symbol: "square.and.pencil", action: requestNewChat)
-                                    .accessibilityIdentifier("newChat")
-                                    .keyboardShortcut("n", modifiers: .command)
+                                if !fresh {
+                                    LumenBarButton(title: "New chat", symbol: "square.and.pencil", action: requestNewChat)
+                                        .accessibilityIdentifier("newChat")
+                                        .keyboardShortcut("n", modifiers: .command)
+                                }
                             }
-                            .padding(.horizontal, 3)
+                            .padding(.horizontal, both ? 3 : 0)
                             // Glass on the pair itself, sized by it, not a separately sized shape behind it.
                             .glassEffect(.regular, in: .capsule)
                         }

@@ -112,6 +112,8 @@ final class LumenUITests: XCTestCase {
     }
 
     private func newChat() {
+        // An empty chat shows no New chat button: it is new already.
+        guard app.buttons["newChat"].waitForExistence(timeout: 1) else { XCTAssertTrue(composer.waitForExistence(timeout: 3)); return }
         app.buttons["newChat"].tap()
         if app.buttons["Discard draft"].waitForExistence(timeout: 1) {
             app.buttons["Discard draft"].tap()
@@ -222,7 +224,9 @@ final class LumenUITests: XCTestCase {
         launchCleanChat()
         defer { app.terminate() }
         enterDraft("First independent draft")
-        app.buttons["newChat"].tap()
+        // A chat with only a draft has no New chat in its bar; the sidebar's starts another.
+        app.buttons["openSidebar"].tap()
+        app.buttons["sidebarNewChat"].tap()
         XCTAssertNotEqual(composer.value as? String, "First independent draft")
         enterDraft("Second independent draft")
         app.buttons["openSidebar"].tap()
@@ -712,7 +716,7 @@ final class LumenUITests: XCTestCase {
         executionTimeAllowance = 240
         launchCleanChat(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
         defer { app.terminate() }
-        for control in ["attachFile", "sendMessage", "chooseModel", "newChat", "openSidebar"] {
+        for control in ["attachFile", "sendMessage", "chooseModel", "newTemporaryChat", "openSidebar"] {
             XCTAssertTrue(app.buttons[control].isHittable, control + " must stay tappable at the largest text size")
         }
         XCTAssertTrue(composer.isHittable)

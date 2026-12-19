@@ -31,6 +31,7 @@ struct ModelSheet: View {
     @AppStorage("lumen.favouriteModels") private var favouritesText = ""
     /// The models you picked most recently, newest first, one "provider:model" per line.
     @AppStorage("lumen.recentModels") private var recentText = ""
+    @State private var connecting = false
     private var favourites: Set<String> { Set(favouritesText.split(separator: "\n").map(String.init)) }
     private var health: ModelHealthSnapshot { engine.health?.snapshot() ?? .empty }
     private var narrowing: Bool { !query.isEmpty || filter != nil }
@@ -68,9 +69,6 @@ struct ModelSheet: View {
         let all = connections.models
         let shown = all.filter { matches($0, health, favourites) }
         let available = ModelFilter.allCases.filter { filter in all.contains { filter.includes($0, health: health, favourites: favourites) } }
-        let recent: [AIModel] = narrowing ? [] : recentText.split(separator: "\n").compactMap { key in
-            all.first { $0.key == key }
-        }.prefix(3).map { $0 }
         NavigationStack {
             List {
                 if !narrowing && !all.isEmpty {
@@ -78,11 +76,6 @@ struct ModelSheet: View {
                 }
                 if sync.isLoadingKeys || !connections.loading.isEmpty {
                     HStack(spacing: 10) { ProgressView(); Text("Loading your models…").foregroundStyle(.secondary) }
-                }
-                if !recent.isEmpty {
-                    Section {
-                        ForEach(recent, id: \.key) { model in row(model, showProvider: true, health: health, favourites: favourites, place: "recent") }
-                    } header: { header("Recent") }
                 }
                 let starred = shown.filter { favourites.contains($0.key) }
                 if !starred.isEmpty && filter != .favourites {
@@ -94,7 +87,7 @@ struct ModelSheet: View {
                 emptyStates(shown: shown, all: all)
             }
             .listSectionSpacing(14)
-            .searchable(text: $query, prompt: "Find a model or provider")
+            .searchable(text: $query, prompt: "Search")
             .scrollContentBackground(.hidden)
             .background(LumenPalette.canvas)
             .navigationTitle("Models")
@@ -102,7 +95,15 @@ struct ModelSheet: View {
             .toolbar {
                 if available.count > 1 { ToolbarItem(placement: .topBarLeading) { filterMenu(available) } }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                // Search at the foot, with Connect a provider as a + beside it.
+                DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                ToolbarSpacer(.fixed, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Connect a provider", systemImage: "plus") { connecting = true }
+                        .accessibilityIdentifier("modelsConnectProvider")
+                }
             }
+            .navigationDestination(isPresented: $connecting) { ProvidersView(connections: connections, sync: sync) }
             .sensoryFeedback(.selection, trigger: filter)
             .sheet(item: $details) { target in
                 ModelDetailsSheet(model: target.model, health: health, favourite: favourites.contains(target.model.key),
@@ -155,11 +156,6 @@ struct ModelSheet: View {
                         ForEach(connections.errors.keys.sorted(), id: \.self) { id in
                             if let error = connections.errors[id] { Text(error).font(.footnote).foregroundStyle(.red) }
                         }
-                    }
-                }
-                Section {
-                    NavigationLink { ProvidersView(connections: connections, sync: sync) } label: {
-                        Label("Connect a provider", systemImage: "plus.circle")
                     }
                 }
     }

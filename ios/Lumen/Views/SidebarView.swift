@@ -35,8 +35,8 @@ struct SidebarView: View {
             header
             chatsTab
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // The list scrolls on under the button's glass.
-                .safeAreaInset(edge: .bottom, spacing: 0) { newChatBar }
+                // The list scrolls on under the foot's glass.
+                .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         }
         .background(LumenPalette.canvas)
         .accessibilityElement(children: .contain)
@@ -64,7 +64,7 @@ struct SidebarView: View {
 
     // MARK: Header
 
-    /// Chats, with search and you (Settings) at the top.
+    /// Chats, with search at the top.
     private var header: some View {
         HStack(spacing: 10) {
             Text("Chats")
@@ -87,20 +87,6 @@ struct SidebarView: View {
             .accessibilityLabel("Search chats")
             .accessibilityHint("Finds chats by their names and messages.")
             .accessibilityIdentifier("sidebarSearchButton")
-
-            Button(action: settings) {
-                Text(initial)
-                    .font(.system(.subheadline, design: .rounded, weight: .bold))
-                    .foregroundStyle(LumenPalette.ink)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.circle)
-            }
-            .buttonStyle(LumenPressStyle())
-            // Glass on the button, not inside its label: interactive glass in a label took the touch and the
-            // button never fired.
-            .glassEffect(.regular, in: .circle)
-            .accessibilityLabel((auth.currentUser?.displayName).map { "\($0), Settings" } ?? "Settings")
-            .accessibilityIdentifier("openSettings")
         }
         .padding(.leading, LumenSpacing.screen)
         .padding(.trailing, 16)
@@ -320,23 +306,71 @@ struct SidebarView: View {
         }
     }
 
-    // MARK: New chat
+    // MARK: Foot
 
-    /// The sidebar's one main action, at the foot where the thumb is, in Lumen's colour.
-    private var newChatBar: some View {
-        Button(action: newChat) {
-            Label("New chat", systemImage: "square.and.pencil")
-                .font(LumenType.control)
-                .foregroundStyle(LumenPalette.accentOnFill)
+    /// Where the thumb is: you (your photo and name, for Settings) and New chat, the one button in Lumen's colour.
+    private var footer: some View {
+        HStack(spacing: 10) {
+            Button(action: settings) {
+                HStack(spacing: 10) {
+                    avatar
+                    Text(auth.currentUser?.displayName ?? "Settings")
+                        .font(LumenType.control)
+                        .foregroundStyle(LumenPalette.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 6)
+                .padding(.trailing, 16)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .contentShape(.capsule)
+            }
+            .buttonStyle(LumenPressStyle())
+            // Glass on the button, not inside its label: interactive glass in a label took the touch and the
+            // button never fired.
+            .glassEffect(.regular, in: .capsule)
+            .accessibilityLabel((auth.currentUser?.displayName).map { "\($0), Settings" } ?? "Settings")
+            .accessibilityIdentifier("openSettings")
+
+            Button(action: newChat) {
+                Image(systemName: "square.and.pencil")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(LumenPalette.accentOnFill)
+                    .frame(width: 50, height: 50)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(LumenPressStyle())
+            .glassEffect(.regular.tint(LumenPalette.accent), in: .circle)
+            .accessibilityLabel("New chat")
+            .accessibilityIdentifier("sidebarNewChat")
         }
-        .buttonStyle(LumenPressStyle())
-        .glassEffect(.regular.tint(LumenPalette.accent), in: .capsule)
-        .accessibilityIdentifier("sidebarNewChat")
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 6)
+    }
+
+    /// Your account photo, over your initials while it loads (or if there is none); a gear when signed out.
+    private var avatar: some View {
+        ZStack {
+            Circle().fill(LumenPalette.elevated)
+            if auth.currentUser == nil {
+                Image(systemName: "gearshape")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(LumenPalette.ink)
+            } else {
+                Text(initial)
+                    .font(.system(.footnote, design: .rounded, weight: .bold))
+                    .foregroundStyle(LumenPalette.ink)
+                if let url = auth.currentUser?.photoURL.flatMap(URL.init(string:)) {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() }
+                    }
+                }
+            }
+        }
+        .frame(width: 38, height: 38)
+        .clipShape(.circle)
+        .accessibilityHidden(true)
     }
 
     /// Up to two initials, from the first and last of your names.

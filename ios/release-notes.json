@@ -3,6 +3,7 @@
   "description": "The message box shows its whole outline above the tabs, and its buttons sit further in from its edges.",
   "notes": [
     "The bottom of the message box no longer fades away behind the tabs: you see its full rounded outline and shadow.",
-    "The +, the model, the microphone and Send sit further in from the box's edges, with the corners curving evenly around them."
+    "The +, the model, the microphone and Send sit further in from the box's edges, with the corners curving evenly around them.",
+    "Adding a model to a layout opens a short searchable list right in the layout, instead of a separate page that could stop responding."
   ]
 }

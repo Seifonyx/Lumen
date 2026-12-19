@@ -891,6 +891,8 @@ final class LumenUITests: XCTestCase {
         XCTAssertEqual(thought.value as? String, "Hidden")
         thought.tap()
         let reasoning = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Weighing the fixture question.'")).firstMatch
+        // A tap as the reply settles (the scroll to its end) can land before the toggle is there to take it.
+        if !reasoning.waitForExistence(timeout: 4), thought.value as? String == "Hidden" { thought.tap() }
         XCTAssertTrue(reasoning.waitForExistence(timeout: 5), "Opening it shows the reasoning")
         XCTAssertEqual(thought.value as? String, "Shown")
         capture("thinking-reply")
@@ -909,12 +911,9 @@ final class LumenUITests: XCTestCase {
             app.buttons["layoutAddModel"].tap()
             let pick = app.buttons["layoutPick-groq-" + model]
             XCTAssertTrue(pick.waitForExistence(timeout: 5), "Every connected model can join a layout")
-            // A tap while the page is still sliding in can be lost: tap again until it goes back to the layout.
-            for _ in 0..<3 where pick.exists {
-                pick.tap()
-                if pick.waitForNonExistence(timeout: 3) { break }
-            }
-            XCTAssertFalse(pick.exists, "Picking a model goes back to the layout")
+            // The list opens inside the layout, and picking adds the model and closes it.
+            pick.tap()
+            XCTAssertTrue(pick.waitForNonExistence(timeout: 5), "Picking a model adds it and closes the list")
         }
         capture("layout-editor")
         app.buttons["saveLayout"].tap()

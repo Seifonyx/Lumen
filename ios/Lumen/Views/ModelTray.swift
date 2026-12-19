@@ -525,7 +525,9 @@ struct LayoutEditor: View {
     let delete: (ModelLayout) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ModelLayout
+    /// The list of models to add, open right under the order (no page or sheet over the tray, which could lose taps).
     @State private var adding = false
+    @State private var addQuery = ""
     @FocusState private var naming: Bool
 
     init(target: LayoutEditTarget, models: [AIModel], save: @escaping (ModelLayout) -> Void, delete: @escaping (ModelLayout) -> Void) {
@@ -539,6 +541,21 @@ struct LayoutEditor: View {
     private var name: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var valid: Bool { !name.isEmpty && !draft.models.isEmpty }
     private func model(_ key: String) -> AIModel? { models.first { $0.key == key } }
+    /// Connected models not in the layout yet, narrowed by the search.
+    private var addable: [AIModel] {
+        let rest = models.filter { !draft.models.contains($0.key) }
+        let query = addQuery.trimmingCharacters(in: .whitespaces)
+        return query.isEmpty ? rest : rest.filter {
+            $0.name.localizedCaseInsensitiveContains(query) || ($0.provider?.name.localizedCaseInsensitiveContains(query) ?? false)
+        }
+    }
+    private func add(_ model: AIModel) {
+        withAnimation(.snappy) {
+            draft.models.append(model.key)
+            adding = false
+            addQuery = ""
+        }
+    }
 
     var body: some View {
         List {
@@ -576,8 +593,11 @@ struct LayoutEditor: View {
                 }
                 .onMove { draft.models.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { draft.models.remove(atOffsets: $0) }
-                if draft.models.count < ModelLayout.maxModels {
-                    Button { adding = true } label: {
+                if draft.models.count < ModelLayout.maxModels && !adding {
+                    Button {
+                        naming = false
+                        withAnimation(.snappy) { adding = true }
+                    } label: {
                         Label(draft.models.isEmpty ? "Add a model" : "Add a fallback", systemImage: "plus")
                     }
                     .accessibilityIdentifier("layoutAddModel")
@@ -586,6 +606,49 @@ struct LayoutEditor: View {
                 Text("Try in order")
             } footer: {
                 Text(draft.models.count > 1 ? "The first answers. Drag to change the order." : "Add a fallback for when the first one is slow or fails.")
+            }
+
+            if adding {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(LumenPalette.muted).accessibilityHidden(true)
+                        TextField("Search models", text: $addQuery)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .submitLabel(.search)
+                            .accessibilityIdentifier("layoutSearch")
+                    }
+                    ForEach(addable, id: \.key) { model in
+                        Button { add(model) } label: {
+                            HStack(spacing: 12) {
+                                ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 30)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(model.name).foregroundStyle(LumenPalette.ink).lineLimit(2)
+                                    Text(model.provider?.name ?? model.providerId).font(.footnote).foregroundStyle(LumenPalette.muted)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "plus.circle").foregroundStyle(LumenPalette.muted).accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Adds it to the end of the order")
+                        .accessibilityIdentifier("layoutPick-" + model.providerId + "-" + model.id)
+                    }
+                    if addable.isEmpty {
+                        Text(addQuery.isEmpty ? "Every connected model is in this layout." : "No models match “\(addQuery)”.")
+                            .foregroundStyle(LumenPalette.muted)
+                    }
+                } header: {
+                    HStack {
+                        Text(draft.models.isEmpty ? "Add a model" : "Add a fallback")
+                        Spacer()
+                        Button("Cancel") { withAnimation(.snappy) { adding = false; addQuery = "" } }
+                            .font(.footnote.weight(.semibold))
+                            .textCase(nil)
+                            .accessibilityIdentifier("layoutCancelAdd")
+                    }
+                }
             }
 
             Section {
@@ -629,50 +692,5 @@ struct LayoutEditor: View {
             }
         }
         .onAppear { if target.isNew && draft.name.isEmpty { naming = true } }
-        // A page inside the tray, not a second sheet over it.
-        .navigationDestination(isPresented: $adding) {
-            LayoutModelPicker(models: models.filter { !draft.models.contains($0.key) }) { model in
-                draft.models.append(model.key)
-                adding = false
-            }
-        }
-    }
-}
-
-/// One model to add to a layout, from every connected one.
-private struct LayoutModelPicker: View {
-    let models: [AIModel]
-    let pick: (AIModel) -> Void
-    @State private var query = ""
-
-    private var shown: [AIModel] {
-        query.isEmpty ? models : models.filter {
-            $0.name.localizedCaseInsensitiveContains(query) || ($0.provider?.name.localizedCaseInsensitiveContains(query) ?? false)
-        }
-    }
-
-    var body: some View {
-        List(shown, id: \.key) { model in
-            Button { pick(model) } label: {
-                HStack(spacing: 12) {
-                    ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 30)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(model.name).foregroundStyle(LumenPalette.ink).lineLimit(2)
-                        Text(model.provider?.name ?? model.providerId).font(.footnote).foregroundStyle(LumenPalette.muted)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("layoutPick-" + model.providerId + "-" + model.id)
-        }
-        .overlay {
-            if shown.isEmpty { ContentUnavailableView.search(text: query) }
-        }
-        .scrollContentBackground(.hidden)
-        .background(LumenPalette.canvas)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
-        .navigationTitle("Add a model")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

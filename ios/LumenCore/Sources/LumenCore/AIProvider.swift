@@ -300,6 +300,8 @@ final class ProviderStreamHandler: @unchecked Sendable {
     private let continuation: AsyncThrowingStream<ReplyChunk, Error>.Continuation
     private var decoder = SSEDecoder()
     private var delivered = false
+    /// Words of the answer itself: a stream of reasoning alone, as Gemini sometimes ends with, is no answer.
+    private var answered = false
     private var finished = false
     private var thinkTags = ThinkTagSplitter()
 
@@ -327,7 +329,7 @@ final class ProviderStreamHandler: @unchecked Sendable {
         do {
             try consume(decoder.finish())
             emit(thinkTags.flush())
-            if !finished { finish(delivered ? nil : ProviderRequestError.emptyResponse) }
+            if !finished { finish(answered ? nil : ProviderRequestError.emptyResponse) }
         } catch { finish(error) }
     }
 
@@ -337,7 +339,7 @@ final class ProviderStreamHandler: @unchecked Sendable {
             self.events += 1
             if event.data == "[DONE]" || event.name == "message_stop" {
                 emit(thinkTags.flush())
-                finish(delivered ? nil : ProviderRequestError.emptyResponse)
+                finish(answered ? nil : ProviderRequestError.emptyResponse)
                 return
             }
             guard let bytes = event.data.data(using: .utf8),
@@ -382,6 +384,7 @@ final class ProviderStreamHandler: @unchecked Sendable {
             case .sources(let found, _): if found.isEmpty { continue }
             }
             delivered = true
+            if case .text = chunk { answered = true }
             continuation.yield(chunk)
         }
     }

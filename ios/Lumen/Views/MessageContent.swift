@@ -28,19 +28,21 @@ struct MessageContent: View {
     if let hit = inlineCache[key] { return hit }
     var source = text
     if sources > 0 {
-        // "[3]" (not a Markdown link or footnote) becomes a link to source 3, when there is one.
-        source = source.replacing(#/\[(\d{1,2})\](?![(:\[])/#) { match in
-            guard let n = Int(match.output.1), n >= 1, n <= sources else { return String(match.output.0) }
-            return "[\u{2009}\(n)\u{2009}](lumen-cite:\(n))"
+        // "[3]" (not a Markdown link or footnote) becomes a link to source 3, when there is one. A run of them
+        // ("[1][2]") reads "1, 2", set a little apart from the word before it.
+        source = source.replacing(#/(?:\[\d{1,2}\])+(?![(:])/#) { match in
+            let numbers = String(match.output).split(whereSeparator: { $0 == "[" || $0 == "]" }).compactMap { Int($0) }
+            guard !numbers.isEmpty, numbers.allSatisfy({ $0 >= 1 && $0 <= sources }) else { return String(match.output) }
+            return "\u{202F}" + numbers.map { "[\($0)](lumen-cite:\($0))" }.joined(separator: "[,\u{2009}](lumen-cite:\(numbers[0]))")
         }
     }
     var value = (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
     for range in value.runs.filter({ $0.link != nil }).map(\.range) {
         if value[range].link?.scheme == "lumen-cite" {
-            // A cite reads as a small raised number, not as a link in the sentence.
-            value[range].font = .caption2.weight(.bold)
-            value[range].baselineOffset = 5
-            value[range].foregroundColor = LumenPalette.accent
+            // A cite reads as a small raised number, quiet beside the words, and keeps the lines evenly spaced.
+            value[range].font = .system(size: 11, weight: .semibold).monospacedDigit()
+            value[range].baselineOffset = 4
+            value[range].foregroundColor = LumenPalette.muted
             continue
         }
         // Links stay findable now that controls take the text colour: underlined, in Lumen's colour.
@@ -63,7 +65,7 @@ private struct MarkdownBlockView: View {
         case .paragraph(let text):
             Text(inline(text))
                 .font(.body)
-                .lineSpacing(3)
+                .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
         case .heading(let level, let text):
             Text(inline(text))
@@ -71,20 +73,24 @@ private struct MarkdownBlockView: View {
                 .padding(.top, level <= 2 ? 6 : 2)
                 .accessibilityAddTraits(.isHeader)
         case .list(_, let items):
-            VStack(alignment: .leading, spacing: 8) {
+            // Every number in one column, wide enough for the longest ("10."), so the text beside them lines up
+            // and never touches its number.
+            let widest = items.map(\.marker.count).max() ?? 1
+            VStack(alignment: .leading, spacing: 7) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(item.marker)
-                            .font(.body.monospacedDigit())
+                    let bullet = item.marker == "•"
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(bullet ? (item.depth == 0 ? "•" : "◦") : item.marker)
+                            .font(bullet ? .body.weight(.bold) : .body.monospacedDigit())
                             .foregroundStyle(LumenPalette.muted)
-                            .frame(minWidth: 14, alignment: .trailing)
-                            .accessibilityHidden(item.marker == "•")
+                            .frame(width: bullet ? 12 : CGFloat(widest) * 10 + 2, alignment: .trailing)
+                            .accessibilityHidden(bullet)
                         Text(inline(item.text))
                             .font(.body)
-                            .lineSpacing(3)
+                            .lineSpacing(4)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.leading, CGFloat(item.depth) * 18)
+                    .padding(.leading, CGFloat(item.depth) * 22)
                 }
             }
         case .quote(let text):
@@ -159,6 +165,7 @@ private struct CodeBlock: View {
                     .padding(14)
             }
             .scrollIndicators(.hidden)
+            .keepsSidebarSwipe()
         }
         .background(LumenPalette.elevated, in: .rect(cornerRadius: LumenRadius.compact, style: .continuous))
         .overlay {
@@ -169,30 +176,85 @@ private struct CodeBlock: View {
     }
 }
 
+/// A table as a table: a shaded header, a hairline under each row, numbers right-aligned in even figures, and
+/// long cells wrapping instead of stretching the table. Wider than the reply, it scrolls sideways on its own.
 private struct MarkdownTable: View {
     let header: [String]
     let rows: [[String]]
+    @State private var width: CGFloat = 320
+
+    private var columns: Int { max(header.count, rows.map(\.count).max() ?? 0) }
+
+    /// A column whose cells are all figures ("248", "46.5 g", "~650 kcal", "$12", "85%", "20–25 g").
+    private func numeric(_ column: Int) -> Bool {
+        let cells = rows.compactMap { column < $0.count ? $0[column].trimmingCharacters(in: .whitespaces) : nil }
+            .filter { !$0.isEmpty && $0 != "-" && $0 != "—" }
+        return !cells.isEmpty && cells.allSatisfy {
+            $0.replacingOccurrences(of: "**", with: "")
+                .range(of: #"^[~≈<>+\-−]?[$€£]?\s?\d[\d,.\s]*(%|[a-zA-Z]{1,5})?(\s?[–-]\s?\d[\d,.]*\s?(%|[a-zA-Z]{1,5})?)?$"#, options: .regularExpression) != nil
+        }
+    }
+
+    private func cell(_ text: String, numeric trailing: Bool, header isHeader: Bool) -> some View {
+        Text(inlineText(text))
+            .font(isHeader ? .subheadline.weight(.semibold) : trailing ? .subheadline.monospacedDigit() : .subheadline)
+            .foregroundStyle(LumenPalette.ink)
+            .multilineTextAlignment(trailing ? .trailing : .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 36, maxWidth: 230, alignment: trailing ? .trailing : .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: trailing ? .trailing : .leading)
+    }
 
     var body: some View {
+        let columns = self.columns
+        let figures = (0..<columns).map(numeric)
         ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 10) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
-                    ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                        Text(inlineText(cell)).font(.subheadline.weight(.semibold))
-                    }
+                    ForEach(0..<columns, id: \.self) { c in cell(c < header.count ? header[c] : "", numeric: figures[c], header: true) }
                 }
-                Divider().gridCellUnsizedAxes(.horizontal)
+                .background(LumenPalette.elevated)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    Rectangle().fill(LumenPalette.stroke).frame(height: 0.5).gridCellUnsizedAxes(.horizontal)
                     GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(inlineText(cell)).font(.subheadline)
-                        }
+                        ForEach(0..<columns, id: \.self) { c in cell(c < row.count ? row[c] : "", numeric: figures[c], header: false) }
                     }
                 }
             }
-            .padding(14)
+            .frame(minWidth: width, alignment: .leading)
         }
         .scrollIndicators(.hidden)
-        .background(LumenPalette.elevated.opacity(0.6), in: .rect(cornerRadius: LumenRadius.compact, style: .continuous))
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .clipShape(.rect(cornerRadius: LumenRadius.compact, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: LumenRadius.compact, style: .continuous)
+                .strokeBorder(LumenPalette.stroke, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .keepsSidebarSwipe()
     }
+}
+
+/// Where a sideways swipe belongs to the content (a table or code scrolling sideways), not to the sidebar.
+@MainActor enum SidebarSwipeExclusions {
+    static let space = "lumenRoot"
+    static var frames: [UUID: CGRect] = [:]
+    static func contains(_ point: CGPoint) -> Bool { frames.values.contains { $0.contains(point) } }
+}
+
+private struct KeepsSidebarSwipe: ViewModifier {
+    @State private var id = UUID()
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarSwipeExclusions.space)) } action: { SidebarSwipeExclusions.frames[id] = $0 }
+            .onDisappear { SidebarSwipeExclusions.frames[id] = nil }
+    }
+}
+
+extension View {
+    /// A sideways scroller inside a chat: swiping it scrolls it instead of opening the sidebar.
+    func keepsSidebarSwipe() -> some View { modifier(KeepsSidebarSwipe()) }
 }

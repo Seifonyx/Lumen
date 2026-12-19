@@ -61,7 +61,12 @@ public enum MarkdownBlocks {
             quote = []
         }
         func flushList() {
-            if !listItems.isEmpty { blocks.append(.list(ordered: listOrdered, items: listItems)) }
+            if !listItems.isEmpty {
+                // Indents count as levels, however many spaces a model uses per level (two, three or four).
+                let levels = Array(Set(listItems.map(\.depth))).sorted()
+                let items = listItems.map { MarkdownListItem(marker: $0.marker, text: $0.text, depth: levels.firstIndex(of: $0.depth) ?? 0) }
+                blocks.append(.list(ordered: listOrdered, items: items))
+            }
             listItems = []
         }
         func flushAll() { flushParagraph(); flushQuote(); flushList() }

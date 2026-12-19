@@ -52,3 +52,12 @@ struct ModelLineupTests {
         #expect(!health.snapshot(at: now).unavailable.contains(model.key))
     }
 }
+
+struct ModelLineupChatTests {
+    @Test func onlyChatModelsAreListed() {
+        let ids = ["meta-llama/llama-prompt-guard-2-22m", "openai/gpt-oss-safeguard-20b", "whisper-large-v3", "llama-3.3-70b-versatile",
+                   "nomic-embed-text", "canopylabs/orpheus-v1-english", "qwen/qwen3-32b"]
+        let kept = ModelLineup.current(ids.map { AIModel(id: $0, name: $0, providerId: "groq") }).map(\.id)
+        #expect(Set(kept) == ["llama-3.3-70b-versatile", "qwen/qwen3-32b"])
+    }
+}

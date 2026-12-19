@@ -1,14 +1,14 @@
 {
-  "title": "Tools · 0.11",
-  "description": "Lumen searches the web, reads links and videos, researches, draws, makes files and charts, talks, and knows your project's files.",
+  "title": "Polish · 0.11.1",
+  "description": "Glass under the message box, a clearer model tray, better-looking replies, and Gemini replies that don't hang.",
   "notes": [
-    "Questions about recent things search the web by themselves. Replies show numbered sources you can open.",
-    "Paste a link and Lumen reads the page. Paste a YouTube link and it watches the video.",
-    "Deep research is in the +: Lumen plans several searches, then writes a cited report.",
-    "Ask for a picture and Lumen makes one with your Cloudflare or Hugging Face key (their free allowance), ready to save or share.",
-    "Replies can draw charts and make Word, Excel, PowerPoint, PDF and other files you can preview and share.",
-    "Talk: with the message box empty, Send becomes Talk. Lumen listens, answers aloud, then listens again.",
-    "Projects can hold files. Replies in the project use the parts that fit and show which files they came from.",
-    "The model list shows only current models, Free is marked per model, each provider has its own card, and Gemini's icon shows."
+    "The chat scrolls on under the message box and tabs, behind frosted glass down to the screen's edge.",
+    "The model tray shows two whole cards side by side. Auto and layouts are tiles; providers are a list under them.",
+    "The provider you're using stays closed, with a check and the model's name in its header.",
+    "Source numbers sit apart from the words and read \"1, 2\". List numbers line up, and nested lists indent evenly.",
+    "Tables have a shaded header, a line under each row, and right-aligned numbers.",
+    "Swiping across a table or code scrolls it instead of opening the sidebar.",
+    "A Gemini reply that thinks but never answers is asked again without web search, instead of waiting and showing nothing.",
+    "Safety, speech and embedding models no longer appear in the list or get picked by Auto."
   ]
 }

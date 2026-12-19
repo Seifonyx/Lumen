@@ -18,6 +18,8 @@ struct ChatView: View {
     @State private var attachmentImporting = false
     @State private var deepResearch = false
     @State private var talking = false
+    @State private var composerHeight: CGFloat = 110
+    @State private var composerStackHeight: CGFloat = 110
     @State private var olderAnchor: String?
     @State private var loadingOlder = false
     // Like the AI apps people know: sending puts your message at the top of the screen and the reply writes
@@ -194,25 +196,20 @@ struct ChatView: View {
             VStack(spacing: 8) {
                 notices
                 composerBar
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerStackHeight = $0 }
             .padding(.horizontal, 12)
             .padding(.top, 6)
             // Above the tab bar when it's there (it brings its own spacing).
             .padding(.bottom, tabBarRoom > 0 ? tabBarRoom : 8)
-            .background(alignment: .bottom) {
-                // With the tab bar here, the page's colour from halfway down the message box to the screen's
-                // edge: the conversation scrolls away behind the box and the tabs, and the box keeps its whole
-                // outline and shadow (the tab bar leaves this page's backdrop to it).
+            .background {
+                // Frosted glass from halfway down the message box to the screen's edge: the conversation scrolls
+                // on under the box and the tabs, blurred, and the box keeps its whole outline and shadow.
                 if tabBarRoom > 0 {
-                    VStack(spacing: 0) {
-                        LinearGradient(colors: [LumenPalette.canvas.opacity(0), LumenPalette.canvas], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 24)
-                        LumenPalette.canvas
-                    }
-                    .frame(height: tabBarRoom + 64)
-                    .ignoresSafeArea(edges: .bottom)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                    LumenGlassBackdrop()
+                        .padding(.top, max(0, 6 + composerStackHeight - composerHeight / 2 - LumenGlassBackdrop.fade))
+                        .ignoresSafeArea(edges: .bottom)
                 }
             }
         }

@@ -10,8 +10,7 @@ struct ModelTray: View {
     @Bindable var sync: CloudChatSync
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 156
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 88
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 104
     @State private var query = ""
     /// One filter at a time, from the menu at the top left.
     @State private var filter: ModelFilter?
@@ -121,25 +120,29 @@ struct ModelTray: View {
 
     /// Ways to answer, as cards in one row: Auto, each layout, then a new one.
     private func modes(count: Int, connected: [AIModel]) -> some View {
+        // Two whole cards across, never a sliver of a third: more layouts scroll in, a card at a time.
         ScrollView(.horizontal) {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 autoCard(count: count)
                 ForEach(layouts) { layout in layoutCard(layout, connected: connected) }
                 newLayoutCard
             }
-            .padding(.horizontal, 16)
+            .scrollTargetLayout()
             .padding(.vertical, 4)
         }
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
     }
 
     private func card<Content: View>(selected: Bool, dashed: Bool = false, @ViewBuilder content: () -> Content) -> some View {
         content()
-            .padding(12)
-            .frame(width: cardWidth, alignment: .topLeading)
-            .frame(minHeight: cardHeight, alignment: .topLeading)
-            .background(selected ? LumenPalette.selection : LumenPalette.elevated, in: .rect(cornerRadius: LumenRadius.card, style: .continuous))
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: cardHeight, alignment: .topLeading)
+            .containerRelativeFrame(.horizontal, count: 2, spacing: 10)
+            .background(selected ? LumenPalette.selection : dashed ? Color.clear : LumenPalette.surface,
+                        in: .rect(cornerRadius: LumenRadius.card, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: LumenRadius.card, style: .continuous)
                     .strokeBorder(selected ? LumenPalette.ink.opacity(0.35) : LumenPalette.stroke,
@@ -148,22 +151,30 @@ struct ModelTray: View {
             .contentShape(.rect(cornerRadius: LumenRadius.card, style: .continuous))
     }
 
+    /// A way to answer reads as a tile, not a list row: its symbol in a disc above its name.
     private func cardTitle(_ title: String, symbol: String, selected: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-                .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                Image(systemName: symbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(selected ? LumenPalette.canvas : LumenPalette.ink)
+                    .frame(width: 34, height: 34)
+                    .background(selected ? LumenPalette.ink : LumenPalette.control, in: Circle())
+                    .accessibilityHidden(true)
+                Spacer(minLength: 2)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(LumenPalette.ink)
+                        .accessibilityHidden(true)
+                }
+            }
             Text(title)
                 .font(.system(.headline, design: .rounded))
+                .foregroundStyle(LumenPalette.ink)
                 .lineLimit(1)
-            Spacer(minLength: 2)
-            if selected {
-                Image(systemName: "checkmark")
-                    .font(.footnote.weight(.bold))
-                    .accessibilityHidden(true)
-            }
+                .minimumScaleFactor(0.85)
         }
-        .foregroundStyle(LumenPalette.ink)
     }
 
     private func autoCard(count: Int) -> some View {
@@ -173,13 +184,12 @@ struct ModelTray: View {
             dismiss()
         } label: {
             card(selected: autoModel) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
                     cardTitle("Auto", symbol: "sparkles", selected: autoModel)
                     Text("Best of \(count)")
                         .font(.footnote)
                         .foregroundStyle(LumenPalette.muted)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
                 }
             }
         }
@@ -196,7 +206,7 @@ struct ModelTray: View {
         let selected = currentLayout?.id == layout.id
         return Button { choose(layout, models: models) } label: {
             card(selected: selected) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
                     cardTitle(layout.name, symbol: "square.3.layers.3d", selected: selected)
                     if models.isEmpty {
                         Text("None of its models are connected")
@@ -298,7 +308,7 @@ struct ModelTray: View {
 
     /// Open by default while filtering, when the whole list is short, or for the provider in use.
     private func isOpen(_ provider: AIProviderID, total: Int) -> Bool {
-        let standard = narrowing || total <= 40 || engine.selectedModel?.providerId == provider.rawValue
+        let standard = narrowing || total <= 40
         return standard != toggled.contains(provider.rawValue)
     }
 
@@ -317,17 +327,20 @@ struct ModelTray: View {
             let left = lhs.element.rawValue == inUse ? 0 : 1, right = rhs.element.rawValue == inUse ? 0 : 1
             return left == right ? lhs.offset < rhs.offset : left < right
         }.map(\.element)
-        ForEach(order) { provider in
+        ForEach(Array(order.enumerated()), id: \.element) { index, provider in
             let models = groups[provider.rawValue] ?? []
             let open = isOpen(provider, total: total)
             Section {
-                providerHeader(provider, models: models, open: open)
+                providerHeader(provider, models: models, open: open, inUse: inUse == provider.rawValue ? modelInUse : nil)
                     .listRowBackground(LumenPalette.elevated)
                     .listRowSeparator(open ? .visible : .hidden, edges: .bottom)
                     .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                 if open {
                     ForEach(models, id: \.key) { model in row(model, showProvider: false, health: health, favourites: favourites) }
                 }
+            } header: {
+                // One label where the ways to answer end and the providers begin.
+                if index == 0 { header("Providers").padding(.top, 6) }
             }
         }
     }
@@ -391,15 +404,24 @@ struct ModelTray: View {
         .accessibilityIdentifier("modelFilter")
     }
 
-    private func providerHeader(_ provider: AIProviderID, models: [AIModel], open: Bool) -> some View {
+    private func providerHeader(_ provider: AIProviderID, models: [AIModel], open: Bool, inUse: AIModel?) -> some View {
         let count = models.count
         return Button { toggle(provider) } label: {
             HStack(spacing: 12) {
                 ProviderMark(id: provider.rawValue, name: provider.name, size: 30)
-                Text(provider.name)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(LumenPalette.ink)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(provider.name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(LumenPalette.ink)
+                        .lineLimit(1)
+                    // The model in use, said where its provider is, without opening the whole list.
+                    if let inUse {
+                        Label(ModelNames.short(inUse.name), systemImage: "checkmark")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(LumenPalette.muted)
+                            .lineLimit(1)
+                    }
+                }
                 Spacer(minLength: 4)
                 Text(count, format: .number)
                     .font(.footnote.weight(.medium).monospacedDigit())
@@ -414,7 +436,7 @@ struct ModelTray: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(provider.name), \(count) \(count == 1 ? "model" : "models")")
+        .accessibilityLabel("\(provider.name), \(count) \(count == 1 ? "model" : "models")" + (inUse.map { ", using \($0.name)" } ?? ""))
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityIdentifier("modelProvider-" + provider.rawValue)

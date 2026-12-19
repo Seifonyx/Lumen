@@ -91,16 +91,12 @@ struct LumenTabBar: View {
         .padding(.bottom, 6)
         .frame(maxWidth: .infinity)
         .background {
-            // The page's own colour under the row, fading in just above it, so a list scrolls away behind it
-            // rather than under the icons.
-            if backdrop { VStack(spacing: 0) {
-                LinearGradient(colors: [LumenPalette.canvas.opacity(0), LumenPalette.canvas], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 14)
-                LumenPalette.canvas
+            // Frosted glass under the row, down to the screen's edge: a list scrolls on behind the icons, blurred.
+            if backdrop {
+                LumenGlassBackdrop()
+                    .padding(.top, -LumenGlassBackdrop.fade)
+                    .ignoresSafeArea(edges: .bottom)
             }
-            .padding(.top, -14)
-            .ignoresSafeArea(edges: .bottom)
-            .allowsHitTesting(false) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tabBar")
@@ -166,5 +162,26 @@ struct LumenTabBar: View {
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityHint(shortcuts.isEmpty ? "" : "Touch and hold for recent items.")
         .accessibilityIdentifier("tab-" + tab.rawValue)
+    }
+}
+
+/// Frosted glass that fades in from clear at its top: what the foot of a page scrolls under, the composer and the
+/// tabs resting on it. Flexible, so it reaches the screen's edge when it ignores the safe area.
+struct LumenGlassBackdrop: View {
+    static let fade: CGFloat = 28
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .overlay(LumenPalette.canvas.opacity(scheme == .dark ? 0.55 : 0.45))
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
+                    Color.black
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

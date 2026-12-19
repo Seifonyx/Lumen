@@ -219,6 +219,31 @@ private final class ScriptedClient: AIStreamingClient, @unchecked Sendable {
         #expect(reply(engine)?.thinking == nil)
     }
 
+    @Test func aChosenModelThatOnlyThinksIsAskedOnceMore() async {
+        // Gemini sometimes thinks and never answers: the model you chose is asked again, and that answer is kept.
+        final class OnceSilent: AIStreamingClient, @unchecked Sendable {
+            private let lock = NSLock()
+            private var calls = 0
+            var count: Int { lock.withLock { calls } }
+            func stream(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<String, Error> { fatalError() }
+            func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<ReplyChunk, Error> {
+                let first = lock.withLock { calls += 1; return calls == 1 }
+                return AsyncThrowingStream { continuation in
+                    if first { continuation.yield(.reasoning("Hmm")); continuation.finish(throwing: ProviderRequestError.emptyResponse) }
+                    else { continuation.yield(.text("Second time")); continuation.finish() }
+                }
+            }
+        }
+        let client = OnceSilent()
+        let engine = ChatEngine(client: client, store: MemoryConversationStore())
+        engine.health = ModelHealth()
+        engine.selectModel(flash)
+        await engine.submit(prompt: "hi", apiKey: "k")?.value
+        #expect(client.count == 2)
+        #expect(reply(engine)?.content == "Second time")
+        #expect(reply(engine)?.thinking == nil)
+    }
+
     @Test func aReplyThatStopsArrivingEndsWithAnErrorAndKeepsItsText() async {
         let client = ScriptedClient([gpt.id: .init(chunks: [.text("Partial")], hangsAfterChunks: true)])
         let engine = engine(client) { $0.stall = .milliseconds(300) }

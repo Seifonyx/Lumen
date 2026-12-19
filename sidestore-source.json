@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.11.0",
+          "date": "2026-12-19",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.11.0/Lumen.ipa",
+          "size": 8882311,
+          "sha256": "469ca4ae51644856db191ac7f3394078565b7d94897b9b1e44908041f3a1f0e5",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Lumen searches the web, reads links and videos, researches, draws, makes files and charts, talks, and knows your project's files.\n\n\u2022 Questions about recent things search the web by themselves. Replies show numbered sources you can open.\n\u2022 Paste a link and Lumen reads the page. Paste a YouTube link and it watches the video.\n\u2022 Deep research is in the +: Lumen plans several searches, then writes a cited report.\n\u2022 Ask for a picture and Lumen makes one with your Cloudflare or Hugging Face key (their free allowance), ready to save or share.\n\u2022 Replies can draw charts and make Word, Excel, PowerPoint, PDF and other files you can preview and share.\n\u2022 Talk: with the message box empty, Send becomes Talk. Lumen listens, answers aloud, then listens again.\n\u2022 Projects can hold files. Replies in the project use the parts that fit and show which files they came from.\n\u2022 The model list shows only current models, Free is marked per model, each provider has its own card, and Gemini's icon shows."
+        },
+        {
           "version": "0.10.1",
           "date": "2026-12-19",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.10.1/Lumen.ipa",
@@ -210,6 +219,7 @@
         "entitlements": [],
         "privacy": {
           "NSMicrophoneUsageDescription": "Lumen listens when you tap the microphone, so you can say your message instead of typing it.",
+          "NSPhotoLibraryAddUsageDescription": "Lumen saves the pictures it makes to Photos when you tap Save.",
           "NSSpeechRecognitionUsageDescription": "Lumen turns what you say into text on this iPhone. Your voice isn't sent anywhere by Lumen."
         }
       }

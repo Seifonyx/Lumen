@@ -2,6 +2,7 @@ import SwiftUI
 import LumenCore
 
 struct ChatView: View {
+    @Environment(\.lumenTabBarRoom) private var tabBarRoom
     @Bindable var composer: DraftState
     @Bindable var engine: ChatEngine
     @Bindable var connections: ProviderConnections
@@ -180,7 +181,8 @@ struct ChatView: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 6)
-            .padding(.bottom, 8)
+            // Above the tab bar when it's there (it brings its own spacing).
+            .padding(.bottom, tabBarRoom > 0 ? tabBarRoom : 8)
         }
         .overlay(alignment: .top) {
             if memoryNoticeVisible {

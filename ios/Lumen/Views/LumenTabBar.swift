@@ -29,72 +29,126 @@ struct LumenTabShortcut: Identifiable {
     let action: () -> Void
 }
 
-/// The bar at the foot of every page: one capsule of glass, the open tab's pill carrying its name. Swipe along it
-/// to move between tabs; touch and hold a tab for its recent items.
+extension EnvironmentValues {
+    /// How much room at the foot of a page the tab bar takes (0 while it's away), so each page keeps its own
+    /// bottom (the composer, New project) above it.
+    @Entry var lumenTabBarRoom: CGFloat = 0
+}
+
+/// The row at the foot of each tab's first page: the three places as icons straight on the page, under its own
+/// bottom control. The open one sits on a soft pill. Slide a finger along the row and the pill follows it, with the
+/// name of the place under the finger above it; let go to go there. Touch and hold a tab for its recent items.
 struct LumenTabBar: View {
+    /// The row's height with its spacing: what a page leaves free for it.
+    static let room: CGFloat = 60
+
     @Binding var selection: LumenTab
     var shortcuts: (LumenTab) -> [LumenTabShortcut] = { _ in [] }
     /// The open tab tapped again: back to its first page, as tab bars do.
     var reselect: (LumenTab) -> Void = { _ in }
-    @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 1
+    /// Where the finger is while it slides along the row.
+    @State private var fingerX: CGFloat?
+
+    private var tabs: [LumenTab] { LumenTab.allCases }
+    private var slot: CGFloat { width / CGFloat(tabs.count) }
+
+    private func tab(at x: CGFloat) -> LumenTab {
+        tabs[max(0, min(tabs.count - 1, Int(x / slot)))]
+    }
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(LumenTab.allCases) { tab in item(tab) }
+        let hovered = fingerX.map(tab(at:))
+        HStack(spacing: 0) {
+            ForEach(tabs) { tab in item(tab, lit: (hovered ?? selection) == tab) }
         }
-        .padding(4)
-        .glassEffect(.regular, in: .capsule)
+        .frame(height: 48)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
-        // Along the bar, the finger picks the tab under it.
+        .background(alignment: .leading) { pill }
+        .overlay(alignment: .topLeading) { nameTag(hovered) }
         .simultaneousGesture(
-            DragGesture(minimumDistance: 14)
+            DragGesture(minimumDistance: 10)
                 .onChanged { drag in
-                    let index = Int((drag.location.x / width) * CGFloat(LumenTab.allCases.count))
-                    let tab = LumenTab.allCases[max(0, min(LumenTab.allCases.count - 1, index))]
-                    if tab != selection { select(tab) }
+                    withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.22, dampingFraction: 0.86)) {
+                        fingerX = min(max(drag.location.x, 0), width)
+                    }
+                }
+                .onEnded { drag in
+                    let target = tab(at: min(max(drag.location.x, 0), width - 1))
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) {
+                        fingerX = nil
+                        selection = target
+                    }
                 }
         )
-        .sensoryFeedback(.selection, trigger: selection)
+        .sensoryFeedback(.selection, trigger: hovered ?? selection)
+        .padding(.horizontal, 28)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
+        .background {
+            // The page's own colour under the row, fading in just above it, so a list scrolls away behind it
+            // rather than under the icons.
+            VStack(spacing: 0) {
+                LinearGradient(colors: [LumenPalette.canvas.opacity(0), LumenPalette.canvas], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 14)
+                LumenPalette.canvas
+            }
+            .padding(.top, -14)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tabBar")
     }
 
-    private func select(_ tab: LumenTab) {
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { selection = tab }
+    /// One pill for the row: under the open tab, or under the finger while it slides.
+    private var pill: some View {
+        let index = CGFloat(tabs.firstIndex(of: selection) ?? 0)
+        let pillWidth = max(0, min(slot - 10, 78))
+        let center = fingerX.map { min(max($0, slot / 2), width - slot / 2) } ?? slot * (index + 0.5)
+        return Capsule()
+            .fill(LumenPalette.ink.opacity(0.08))
+            .frame(width: pillWidth, height: 44)
+            .offset(x: center - pillWidth / 2)
+            .allowsHitTesting(false)
     }
 
-    private func item(_ tab: LumenTab) -> some View {
+    /// While sliding: the name of the place under the finger, just above the pill.
+    @ViewBuilder private func nameTag(_ hovered: LumenTab?) -> some View {
+        if let hovered, let x = fingerX {
+            let center = min(max(x, slot / 2), width - slot / 2)
+            Text(hovered.title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LumenPalette.ink)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(LumenPalette.elevated, in: .capsule)
+                .overlay { Capsule().strokeBorder(LumenPalette.stroke, lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                .fixedSize()
+                .frame(width: 140)
+                .offset(x: center - 70, y: -40)
+                .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottom)))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func item(_ tab: LumenTab, lit: Bool) -> some View {
         let on = selection == tab
         let shortcuts = self.shortcuts(tab)
-        return Button { if on { reselect(tab) } else { select(tab) } } label: {
-            HStack(spacing: 7) {
-                Image(systemName: on ? tab.symbol + ".fill" : tab.symbol)
-                    .font(.body.weight(.semibold))
-                    .frame(minWidth: 24)
-                    .contentTransition(.symbolEffect(.replace))
-                // At the largest text sizes the names would crowd the bar; VoiceOver and Large Content still say them.
-                if on && !typeSize.isAccessibilitySize {
-                    Text(tab.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .leading)))
-                }
-            }
-            .foregroundStyle(on ? LumenPalette.ink : LumenPalette.muted)
-            .padding(.horizontal, on ? 16 : 14)
-            .frame(minHeight: 46)
-            .background {
-                if on {
-                    Capsule()
-                        .fill(LumenPalette.ink.opacity(0.1))
-                        .matchedGeometryEffect(id: "selected", in: space)
-                }
-            }
-            .contentShape(.capsule)
+        return Button {
+            if on { reselect(tab) } else { withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { selection = tab } }
+        } label: {
+            // Icons keep one size, as tab bars do; at large text sizes touch and hold shows the name (Large Content).
+            Image(systemName: lit ? tab.symbol + ".fill" : tab.symbol)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(lit ? LumenPalette.ink : LumenPalette.muted)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
         }
         .buttonStyle(LumenPressStyle())
         .contextMenu {

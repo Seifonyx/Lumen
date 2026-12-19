@@ -1,13 +1,10 @@
 {
-  "title": "Sidebar · 0.9.0",
-  "description": "A tab bar for Chat, Projects and Library, and a quicker model picker.",
+  "title": "Tab bar · 0.9.1",
+  "description": "The tab bar sits under the message box, as a quiet row of its own.",
   "notes": [
-    "Chat, Projects and Library are tabs at the foot of the screen, each a page of its own: swipe along the bar to move between them, or touch and hold a tab for your recent chats or projects.",
-    "The sidebar holds your chats, sections, search and Settings, with New chat at the foot.",
-    "Sections are groups in your chat list, like Recents: touch and hold a chat, or drag it, to move it into one.",
-    "Tap the model name for a quick switch between Auto and your recent models; the full list filters from one menu.",
-    "Every provider shows its own icon, and favourite models show a star by their name.",
-    "Touch and hold a model for its details: how fast it starts answering here, how much it remembers and what it reads.",
-    "Lumen's colour is kept for the buttons that matter, like Send; everything else is calmer."
+    "The tab bar no longer covers the message box: the composer, and New project, sit just above it.",
+    "Tabs are a row of icons on the page itself, with a soft pill under the open one.",
+    "Slide a finger along the row: the pill follows it and shows where you'll land; let go to go there.",
+    "Tapping the open tab again goes back to its first page."
   ]
 }

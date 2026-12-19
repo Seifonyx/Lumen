@@ -138,3 +138,105 @@ struct SourcesSheet: View {
         .presentationDragIndicator(.visible)
     }
 }
+
+/// Deep research behind a reply: while it runs, the searches and how far along they are; afterwards, one line
+/// that opens to the searches it ran.
+struct ResearchCard: View {
+    let progress: ResearchProgress
+    let active: Bool
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var running: Bool { active && [.planning, .searching, .writing].contains(progress.phase) }
+    private var title: String {
+        switch progress.phase {
+        case .planning: "Planning the research"
+        case .searching: "Researching · \(progress.finishedSearches) of \(progress.steps.count)"
+        case .writing: "Writing the report"
+        case .done: progress.steps.count == 1 ? "Researched 1 search" : "Researched \(progress.steps.count) searches"
+        case .stopped: "Research stopped"
+        case .failed: "Research didn't finish"
+        }
+    }
+
+    var body: some View {
+        if running {
+            VStack(alignment: .leading, spacing: 12) {
+                Label(title, systemImage: "binoculars")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(LumenPalette.ink)
+                    .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
+                ProgressView(value: fraction)
+                    .tint(LumenPalette.ink)
+                    .accessibilityHidden(true)
+                if !progress.steps.isEmpty { steps }
+                if progress.sourceCount > 0 {
+                    Text(progress.sourceCount == 1 ? "1 source so far" : "\(progress.sourceCount) sources so far")
+                        .font(.footnote)
+                        .foregroundStyle(LumenPalette.muted)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .lumenSurface(radius: LumenRadius.card)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("researchProgress")
+        } else if !progress.steps.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Label(title, systemImage: "binoculars")
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                            .accessibilityHidden(true)
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(LumenPalette.muted)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .accessibilityIdentifier("researchSummary")
+                if expanded { steps.padding(.leading, 2) }
+            }
+        }
+    }
+
+    private var fraction: Double {
+        switch progress.phase {
+        case .planning: 0.05
+        case .searching: 0.1 + 0.75 * Double(progress.finishedSearches) / Double(max(progress.steps.count, 1))
+        default: 0.9
+        }
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(progress.steps.enumerated()), id: \.offset) { _, step in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Group {
+                        switch step.status {
+                        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(LumenPalette.ink)
+                        case .searching: ProgressView().controlSize(.mini)
+                        case .waiting: Image(systemName: "circle.dashed").foregroundStyle(LumenPalette.muted)
+                        case .failed: Image(systemName: "exclamationmark.circle").foregroundStyle(LumenPalette.muted)
+                        }
+                    }
+                    .font(.footnote)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                    Text(step.query)
+                        .font(.footnote)
+                        .foregroundStyle(step.status == .waiting ? LumenPalette.muted : LumenPalette.ink)
+                        .lineLimit(2)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(step.status.rawValue)
+            }
+        }
+    }
+}

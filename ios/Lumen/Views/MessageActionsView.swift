@@ -42,6 +42,9 @@ struct MessageRow: View {
                     Label(name, systemImage: "doc").font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            if !isUser, let research = message.research {
+                ResearchCard(progress: research, active: message.status == .streaming)
+            }
             if !isUser, let thinking = message.thinking, !thinking.isEmpty {
                 ThinkingSection(text: thinking, active: message.status == .streaming && message.content.isEmpty)
             }
@@ -61,6 +64,8 @@ struct MessageRow: View {
             } else if message.content.isEmpty && message.status == .streaming {
                 if let activity = message.activity {
                     ReplyActivityRow(activity: activity)
+                } else if let phase = message.research?.phase, phase == .planning || phase == .searching {
+                    EmptyView()
                 } else if message.thinking?.isEmpty != false {
                     Image(systemName: "circle.fill")
                         .font(.caption)

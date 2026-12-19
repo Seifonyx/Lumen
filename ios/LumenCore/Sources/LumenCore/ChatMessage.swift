@@ -37,6 +37,9 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var sources: [WebSource]?
     /// What the reply is doing before its first word. Kept on this iPhone only.
     public var activity: ReplyActivity?
+    /// You asked for deep research (the web's `deepResearch`), and the research behind this reply (`research`).
+    public var deepResearch: Bool?
+    public var research: ResearchProgress?
 
     public init(
         id: String = UUID().uuidString,

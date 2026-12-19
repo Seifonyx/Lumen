@@ -29,7 +29,7 @@ struct MessageContent: View {
     var source = text
     if sources > 0 {
         // "[3]" (not a Markdown link or footnote) becomes a link to source 3, when there is one.
-        source = source.replacing(/\[(\d{1,2})\](?![(:\[])/) { match in
+        source = source.replacing(#/\[(\d{1,2})\](?![(:\[])/#) { match in
             guard let n = Int(match.output.1), n >= 1, n <= sources else { return String(match.output.0) }
             return "[\u{2009}\(n)\u{2009}](lumen-cite:\(n))"
         }

@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.9.1",
+          "date": "2026-12-19",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.9.1/Lumen.ipa",
+          "size": 8288712,
+          "sha256": "b6a8c9820b9013b6b3e1dff8baa5bd584a564980cd54d82fbfdc6f27821f5387",
+          "minOSVersion": "26.0",
+          "localizedDescription": "The tab bar sits under the message box, and the sidebar and model list are simpler.\n\n\u2022 The tab bar no longer covers the message box: the composer, and New project, sit just above it.\n\u2022 Tabs are a row of icons on the page itself, with a soft pill under the open one.\n\u2022 Slide a finger along the row: the pill follows it and shows where you'll land; let go to go there.\n\u2022 Tapping the open tab again goes back to its first page.\n\u2022 The sidebar's foot shows you, with your photo and name, for Settings, beside a round New chat button; search stays at the top.\n\u2022 In Models, Connect a provider is a + beside the search field, and Recent is left to the quick switch under the model name.\n\u2022 New chat appears once a chat has messages, and Temporary chat only in a new chat."
+        },
+        {
           "version": "0.9.0",
           "date": "2026-12-19",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.9.0/Lumen.ipa",

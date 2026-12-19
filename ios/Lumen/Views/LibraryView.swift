@@ -47,7 +47,8 @@ struct LibraryView: View {
                 Section { Text(error).font(.footnote).foregroundStyle(.red) }
             }
         }
-        .searchable(text: $query, prompt: "Find a file")
+        // Under the title: iOS 26 puts search at the foot by default, where the tab bar is.
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a file")
         .scrollContentBackground(.hidden)
         .background(LumenPalette.canvas)
         .navigationTitle("Library")

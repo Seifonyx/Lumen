@@ -105,6 +105,7 @@ SHARDS = {
         'testAutoPicksAModelForEachMessageAndSaysWhy',
         'testMemoryIsUsedAndRepliesCanSaveToIt',
         'testAReplyKeepsGoingAfterLeavingAndNotifiesWhenDone',
+        'testTalkHoldsASpokenConversation',
     ),
 }
 

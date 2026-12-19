@@ -96,3 +96,49 @@ struct MadeFilesTests {
         #expect(blocks.last == .paragraph("Done"))
     }
 }
+
+struct KnowledgeTests {
+    private let documents = [
+        KnowledgeDocument(id: "lease", name: "Lease.pdf", text: "The tenant pays rent of 12,000 EGP on the first day of each month.\n\nPets are allowed with written consent from the landlord."),
+        KnowledgeDocument(id: "menu", name: "Menu.txt", text: "Koshari, falafel and ful are served from 8 am. Résumé of the café's history: founded in 1990."),
+    ]
+
+    @Test func theFittingPartIsFound() {
+        let index = KnowledgeIndex(documents)
+        #expect(index.search("When is the rent due?").first?.document == "lease")
+        #expect(index.search("are pets allowed").first?.name == "Lease.pdf")
+        #expect(index.search("resume of the cafe").first?.document == "menu", "Accents are folded")
+        #expect(index.search("the and of").isEmpty, "Only common words find nothing")
+    }
+
+    @Test func longFilesSplitIntoOverlappingParts() {
+        let text = (1...400).map { "Sentence number \($0) about topic \($0 % 7)." }.joined(separator: " ")
+        let parts = KnowledgeIndex.split(text)
+        #expect(parts.count > 5)
+        #expect(parts.allSatisfy { $0.count <= KnowledgeIndex.passageLength })
+        #expect(parts.joined().contains("Sentence number 400"))
+    }
+
+    @Test func storeKeepsFilesPerProject() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = KnowledgeStore(folder: folder)
+        let key = KnowledgeStore.key(account: "user1", project: "p1")
+        try await store.add(name: "Notes.md", text: "The launch date is March 3.", project: key)
+        await #expect(throws: KnowledgeStore.Failure.empty) { try await store.add(name: "Empty.txt", text: "  ", project: key) }
+        #expect(await store.search("launch date", project: key).first?.name == "Notes.md")
+        #expect(await store.search("launch date", project: KnowledgeStore.key(account: "user2", project: "p1")).isEmpty)
+        let reopened = KnowledgeStore(folder: folder)
+        let saved = await reopened.documents(project: key)
+        #expect(saved.map(\.name) == ["Notes.md"])
+        try await reopened.remove(id: saved[0].id, project: key)
+        #expect(await reopened.documents(project: key).isEmpty)
+    }
+
+    @Test func sourcesRoundTripTheWebShape() {
+        let hit = KnowledgeIndex(documents).search("rent")[0]
+        let decoded = KnowledgeSource.web([hit.source.webFields])
+        #expect(decoded == [hit.source])
+        #expect(KnowledgeSource.web([["docId": "../x", "page": 1, "title": "t", "excerpt": "e"]]) == nil)
+    }
+}

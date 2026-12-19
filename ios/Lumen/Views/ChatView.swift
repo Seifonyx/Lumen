@@ -17,6 +17,7 @@ struct ChatView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var attachmentImporting = false
     @State private var deepResearch = false
+    @State private var talking = false
     @State private var olderAnchor: String?
     @State private var loadingOlder = false
     // Like the AI apps people know: sending puts your message at the top of the screen and the reply writes
@@ -251,6 +252,14 @@ struct ChatView: View {
             }
         }
         .sheet(item: $previewAttachment) { AttachmentPreview(file: $0) }
+        .fullScreenCover(isPresented: $talking) {
+            TalkView(engine: engine) { words in
+                guard composerAligned, !engine.isStreaming else { return false }
+                composer.draft = words
+                send()
+                return engine.isStreaming || engine.currentConversation.messages.last?.role == .assistant
+            }
+        }
         .onChange(of: engine.accountID) { _, _ in
             editingMessage = nil; previewAttachment = nil; versionAnchor = false
         }
@@ -458,6 +467,8 @@ struct ChatView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Stop")
                 .accessibilityIdentifier("stopStreaming")
+            } else if !composer.hasContent && !dictation.isActive {
+                talkButton
             } else {
                 Button(action: send) {
                     Image(systemName: "arrow.up")
@@ -529,6 +540,28 @@ struct ChatView: View {
         .accessibilityLabel("Model: " + (autoModel ? "Auto" : layout.map { $0.name + " layout" } ?? model?.name ?? "Not selected"))
         .accessibilityHint("Choose Auto, a layout or a model")
         .accessibilityIdentifier("chooseModel")
+    }
+
+    /// While the message is empty, Send's place: a spoken conversation in this chat.
+    private var talkButton: some View {
+        let ready = composerAligned && hasModel && engine.currentConversation.historyLoaded != false
+        return Button {
+            dictation.stop()
+            deepResearch = false
+            talking = true
+        } label: {
+            Image(systemName: "waveform")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(ready ? LumenPalette.accentOnFill : LumenPalette.muted)
+                .frame(width: buttonSize, height: buttonSize)
+                .background(ready ? LumenPalette.accent : LumenPalette.elevated, in: Circle())
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .disabled(!ready)
+        .accessibilityLabel("Talk")
+        .accessibilityHint(ready ? "Have a spoken conversation" : "Choose a connected model first.")
+        .accessibilityIdentifier("talk")
     }
 
     /// Tap to talk instead of typing; tap again to stop. The words appear in the message as you speak.

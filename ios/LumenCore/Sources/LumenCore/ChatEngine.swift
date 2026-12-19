@@ -53,6 +53,8 @@ public struct HistoryLoadTicket: Sendable {
     @ObservationIgnored public var webHelper: (@MainActor () -> ReplyAttempt?)?
     @ObservationIgnored public var linkReader = LinkReader()
     /// Makes the picture a message asks for, with the image provider you connected. Nil when none is connected.
+    /// The parts of a project's files that fit a question. Nil without project files.
+    @ObservationIgnored public var knowledge: (@Sendable (_ accountID: String, _ projectID: String, _ question: String) async -> [KnowledgeHit])?
     @ObservationIgnored public var imageMaker: (@MainActor () -> (@Sendable (String) async throws -> ChatAttachment)?)?
     @ObservationIgnored private let client: any AIStreamingClient
     @ObservationIgnored private let attachmentStore: any AttachmentStore
@@ -569,6 +571,7 @@ public struct HistoryLoadTicket: Sendable {
                             research: Bool = false) -> Task<Void, Never> {
         let chatID = currentConversation.id
         let account = accountID
+        let projectID = currentConversation.projectId
         contextOmittedMessageCount = context.omittedMessages
         contextOmittedAttachmentCount = context.omittedAttachments
         let ticket = UUID()
@@ -583,6 +586,17 @@ public struct HistoryLoadTicket: Sendable {
             } else {
             var request = context.messages
             if webTools { request.insert(ChatMessage(id: "lumen-abilities", role: .system, content: ReplyAbilities.instructions()), at: 0) }
+            if let projectID, let knowledge, let last = request.lastIndex(where: { $0.role == .user }) {
+                let hits = await knowledge(account, projectID, request[last].content)
+                guard owns(ticket, chatID: chatID, account: account) else { return }
+                if !hits.isEmpty {
+                    request.insert(ChatMessage(id: "lumen-knowledge", role: .system, content: KnowledgeIndex.context(hits)), at: last)
+                    if let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) {
+                        currentConversation.messages[i].knowledgeSources = Array(hits.map(\.source).prefix(6))
+                    }
+                    Diagnostics.log(.reply, "knowledge", ["reply": Diagnostics.hash(replyID), "parts": hits.count])
+                }
+            }
             var prepared: (messages: [ChatMessage], tools: ReplyTools)
             if research {
                 let helper = model.isGemini ? ReplyAttempt(model: model, apiKey: apiKey) : webHelper?()

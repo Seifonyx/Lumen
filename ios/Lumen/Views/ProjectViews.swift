@@ -49,6 +49,7 @@ struct ProjectView: View {
                 } footer: {
                     Text("Sent with every message in this project.")
                 }
+                ProjectFilesSection(projectID: projectID, accountID: engine.accountID)
                 Section("Chats") {
                     if chats.isEmpty {
                         Text("Chats you start in this project appear here.")

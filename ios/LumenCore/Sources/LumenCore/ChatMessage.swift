@@ -42,6 +42,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var research: ResearchProgress?
     /// The picture this reply made, and what was asked for (the web's `imagePrompt`).
     public var imagePrompt: String?
+    /// The parts of the project's files this reply was given.
+    public var knowledgeSources: [KnowledgeSource]?
 
     public init(
         id: String = UUID().uuidString,

@@ -317,7 +317,7 @@ final class LumenUITests: XCTestCase {
         launchCleanChat()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["attachFile"].exists, "The composer must show the plus button")
-        XCTAssertTrue(app.buttons["sendMessage"].exists, "The composer must show Send")
+        XCTAssertTrue(app.buttons["talk"].exists, "An empty message box offers a spoken conversation in Send's place")
         XCTAssertTrue(app.buttons["chooseModel"].exists, "The composer must show what answers")
         XCTAssertFalse(app.buttons["hideKeyboard"].exists, "No separate keyboard button above the keyboard")
         enterDraft("A draft above the keyboard")
@@ -341,10 +341,10 @@ final class LumenUITests: XCTestCase {
         for theme in ["Light", "Dark"] {
             appearance(theme)
             XCTAssertTrue(app.buttons["attachFile"].exists)
-            XCTAssertTrue(app.buttons["sendMessage"].exists)
+            XCTAssertTrue(app.buttons["talk"].exists)
             XCTAssertTrue(app.buttons["chooseModel"].exists)
             // The whole message box stays clear of the tabs under it.
-            XCTAssertLessThanOrEqual(app.buttons["sendMessage"].frame.maxY, app.buttons["tab-chat"].frame.minY - 6,
+            XCTAssertLessThanOrEqual(app.buttons["talk"].frame.maxY, app.buttons["tab-chat"].frame.minY - 6,
                                      "The message box must sit above the tab bar")
             capture("chat-\(theme.lowercased())")
             composer.tap()
@@ -763,7 +763,7 @@ final class LumenUITests: XCTestCase {
         executionTimeAllowance = 240
         launchCleanChat(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
         defer { app.terminate() }
-        for control in ["attachFile", "sendMessage", "chooseModel", "newTemporaryChat", "openSidebar"] {
+        for control in ["attachFile", "talk", "chooseModel", "newTemporaryChat", "openSidebar"] {
             XCTAssertTrue(app.buttons[control].isHittable, control + " must stay tappable at the largest text size")
         }
         XCTAssertTrue(composer.isHittable)
@@ -977,6 +977,32 @@ final class LumenUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(8)
         while (composer.value as? String) != text && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
         XCTAssertEqual(composer.value as? String, text, message)
+    }
+
+    func testTalkHoldsASpokenConversation() {
+        // Send's place while the message is empty: Lumen listens (simulated), sends once you pause, and reads the
+        // reply aloud.
+        executionTimeAllowance = 180
+        launchCleanChat(["--lumen-fake-voice"])
+        defer { app.terminate() }
+        signInAndChooseModel()
+        let talk = app.buttons["talk"]
+        XCTAssertTrue(talk.waitForExistence(timeout: 5))
+        XCTAssertTrue(talk.isEnabled)
+        talk.tap()
+        let presence = app.buttons["talkPresence"]
+        XCTAssertTrue(presence.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Dictated fixture question"].waitForExistence(timeout: 8), "What you say shows as you speak")
+        capture("talk-listening")
+        let speaking = NSPredicate(format: "label == %@", "Speaking")
+        expectation(for: speaking, evaluatedWith: presence)
+        waitForExpectations(timeout: 20)
+        capture("talk-speaking")
+        app.buttons["pauseTalk"].tap()
+        XCTAssertEqual(presence.label, "Paused")
+        app.buttons["endTalk"].tap()
+        XCTAssertTrue(app.staticTexts["A native streamed reply."].waitForExistence(timeout: 10), "The conversation stays in the chat")
+        XCTAssertTrue(app.staticTexts["Dictated fixture question"].exists)
     }
 
     func testVoiceSiriAndLinksStartChats() {

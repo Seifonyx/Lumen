@@ -93,6 +93,9 @@ struct MessageRow: View {
                 SourcesPill(sources: sources) { sourcesShown = SourcesTarget(sources: sources) }
                     .padding(.top, 4)
             }
+            if !isUser, let knowledge = message.knowledgeSources, !knowledge.isEmpty, !message.content.isEmpty {
+                KnowledgePill(sources: knowledge)
+            }
             if case .error(let error) = message.status {
                 Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.secondary)
             }

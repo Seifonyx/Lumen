@@ -12,6 +12,8 @@ import LumenCore
     let readAloud = ReadAloud()
     let notifier = ReplyNotifier()
     let updater: AppUpdater
+    let knowledge = KnowledgeStore(folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Knowledge", isDirectory: true))
     private var activeAccount: String?
 
     init() {
@@ -53,6 +55,10 @@ import LumenCore
         engine.webHelper = { [weak connections] in
             guard let connections else { return nil }
             return Self.webHelper(connections)
+        }
+        let knowledge = self.knowledge
+        engine.knowledge = { account, project, question in
+            await knowledge.search(question, project: KnowledgeStore.key(account: account, project: project))
         }
         engine.imageMaker = { [weak connections] in
             guard let connections else { return nil }

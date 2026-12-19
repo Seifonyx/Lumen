@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import ImageIO
 import LumenCore
 
-struct ComposerAttachments<Content: View>: View {
+struct ComposerAttachments<Field: View, Content: View>: View {
     @Bindable var composer: DraftState
     @Bindable var engine: ChatEngine
     @State private var photo: PhotosPickerItem?
@@ -12,20 +12,23 @@ struct ComposerAttachments<Content: View>: View {
     @Binding var importing: Bool
     @State private var error: String?
     @State private var preview: ChatAttachment?
+    let field: Field
     let controls: Content
 
     init(composer: DraftState, engine: ChatEngine, importing: Binding<Bool>,
-         @ViewBuilder controls: () -> Content) {
+         @ViewBuilder field: () -> Field, @ViewBuilder controls: () -> Content) {
         self.composer = composer
         self.engine = engine
         self._importing = importing
+        self.field = field()
         self.controls = controls()
     }
 
-    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var control: CGFloat = 36
     private var canAttach: Bool { !importing && !engine.isStreaming && composer.attachmentIDs.count < 4 }
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // Two rows: what you attach and write on top, then the tools (+, the model, the microphone and Send).
+        VStack(alignment: .leading, spacing: 2) {
             if !composer.attachmentIDs.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
@@ -49,9 +52,13 @@ struct ComposerAttachments<Content: View>: View {
                             .overlay(Capsule().strokeBorder(LumenPalette.stroke, lineWidth: 1))
                         }
                     }
-                }.scrollIndicators(.hidden)
+                }
+                .scrollIndicators(.hidden)
+                .padding(.horizontal, 8)
+                .padding(.top, 6)
             }
-            HStack(alignment: .bottom, spacing: 4) {
+            field
+            HStack(alignment: .center, spacing: 8) {
                 Menu {
                     PhotosPicker(selection: $photo, matching: .images, photoLibrary: .shared()) {
                         Label("Choose photo", systemImage: "photo")
@@ -65,9 +72,12 @@ struct ComposerAttachments<Content: View>: View {
                     #endif
                 } label: {
                     Image(systemName: "plus")
-                        .font(.title3)
+                        .font(.body.weight(.medium))
                         .foregroundStyle(canAttach ? LumenPalette.ink : LumenPalette.muted)
-                        .frame(width: max(44, control), height: max(44, control))
+                        .frame(width: control, height: control)
+                        .background(LumenPalette.control, in: Circle())
+                        .overlay(Circle().strokeBorder(LumenPalette.controlStroke, lineWidth: 0.5))
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Circle())
                 }
                 .accessibilityLabel("Add photos or files")
@@ -78,6 +88,7 @@ struct ComposerAttachments<Content: View>: View {
             if importing {
                 Label("Preparing attachment…", systemImage: "arrow.down.doc")
                     .font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
             }
             if let error {
                 HStack(alignment: .top) {

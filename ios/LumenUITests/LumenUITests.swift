@@ -77,16 +77,22 @@ final class LumenUITests: XCTestCase {
     }
 
     private func openModelPicker(capture name: String? = nil) {
-        // The chosen model is the title of the chat screen; tapping it shows the quick switch, whose last row
-        // opens the full list.
+        // What answers sits in the composer, beside the +; tapping it opens the model tray halfway.
         let picker = app.buttons["chooseModel"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The chat title must offer the model list")
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The composer must offer the model tray")
         picker.tap()
-        let all = app.buttons["modelSwitcherAll"]
-        XCTAssertTrue(all.waitForExistence(timeout: 5), "The quick switch must lead to every model")
-        if let name { capture(name) }
-        all.tap()
         XCTAssertTrue(app.navigationBars["Models"].waitForExistence(timeout: 5))
+        if let name { capture(name) }
+    }
+
+    /// The tray has no Done: it closes with a swipe down, as sheets do.
+    private func closeModels() {
+        let bar = app.navigationBars["Models"]
+        for _ in 0..<3 where bar.exists {
+            bar.swipeDown(velocity: .fast)
+            if bar.waitForNonExistence(timeout: 3) { return }
+        }
+        XCTAssertFalse(bar.exists, "A swipe down must close the model tray")
     }
 
     /// Taps a model in the list, scrolling it into view first: in the half-height sheet a row can sit
@@ -274,7 +280,7 @@ final class LumenUITests: XCTestCase {
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["attachFile"].exists, "The composer must show the plus button")
         XCTAssertTrue(app.buttons["sendMessage"].exists, "The composer must show Send")
-        XCTAssertTrue(app.buttons["chooseModel"].exists, "The chat title must show the model")
+        XCTAssertTrue(app.buttons["chooseModel"].exists, "The composer must show what answers")
         XCTAssertFalse(app.buttons["hideKeyboard"].exists, "No separate keyboard button above the keyboard")
         enterDraft("A draft above the keyboard")
         let keyboard = app.keyboards.firstMatch
@@ -304,9 +310,10 @@ final class LumenUITests: XCTestCase {
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
             capture("composer-focused-\(theme.lowercased())")
             dismissKeyboardByTappingTheConversation()
-            openModelPicker(capture: "switcher-\(theme.lowercased())")
-            capture("models-\(theme.lowercased())")
-            app.buttons["Done"].tap()
+            openModelPicker(capture: "models-\(theme.lowercased())")
+            app.collectionViews.firstMatch.swipeUp()
+            capture("models-full-\(theme.lowercased())")
+            closeModels()
             for tab in ["chat", "projects", "library"] {
                 XCTAssertTrue(app.buttons["tab-" + tab].waitForExistence(timeout: 3), tab + " must be a tab at the foot of the screen")
             }
@@ -770,7 +777,7 @@ final class LumenUITests: XCTestCase {
         openModelPicker()
         XCTAssertTrue(app.navigationBars["Models"].waitForExistence(timeout: 5))
         try audit("models")
-        app.buttons["Done"].tap()
+        closeModels()
     }
 
     func testProjectsSyncWithTheWeb() {
@@ -847,6 +854,37 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(reasoning.waitForExistence(timeout: 5), "Opening it shows the reasoning")
         XCTAssertEqual(thought.value as? String, "Shown")
         capture("thinking-reply")
+
+        // A layout: your own models in order, each the next one's fallback. Made in the tray, chosen like Auto,
+        // and the reply names the layout.
+        openModelPicker()
+        let newLayout = app.buttons["newLayout"]
+        XCTAssertTrue(newLayout.waitForExistence(timeout: 5), "The tray must offer a new layout beside Auto")
+        newLayout.tap()
+        let name = app.textFields["layoutName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { name.tap() }
+        name.typeText("Coding")
+        for model in ["fixture-model", "meta-llama/llama-4-scout-17b-16e-instruct"] {
+            app.buttons["layoutAddModel"].tap()
+            let pick = app.buttons["layoutPick-groq-" + model]
+            XCTAssertTrue(pick.waitForExistence(timeout: 5), "Every connected model can join a layout")
+            pick.tap()
+            XCTAssertTrue(pick.waitForNonExistence(timeout: 5))
+        }
+        capture("layout-editor")
+        app.buttons["saveLayout"].tap()
+        let card = app.buttons["Coding layout"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "A saved layout appears beside Auto")
+        capture("models-with-layout")
+        card.tap()
+        XCTAssertTrue(app.navigationBars["Models"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["chooseModel"].label, "Model: Coding layout")
+        enterDraft("NATIVE_LAYOUT_QUESTION")
+        app.buttons["sendMessage"].tap()
+        let byLayout = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Answered by ' AND label CONTAINS 'Coding'")).firstMatch
+        XCTAssertTrue(byLayout.waitForExistence(timeout: 20), "A layout's reply names the layout")
+        capture("layout-reply")
         settings()
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 20))
     }

@@ -38,6 +38,26 @@ enum LumenPalette {
     static let selection = adaptive(
         UIColor(red: 0.895, green: 0.902, blue: 0.914, alpha: 1),
         UIColor(red: 0.180, green: 0.192, blue: 0.212, alpha: 1))
+    // The composer: a solid surface, lit a little from above, rather than glass over the conversation.
+    static let composerTop = adaptive(
+        UIColor.white,
+        UIColor(red: 0.102, green: 0.114, blue: 0.133, alpha: 1))
+    static let composerBottom = adaptive(
+        UIColor(red: 0.975, green: 0.979, blue: 0.985, alpha: 1),
+        UIColor(red: 0.086, green: 0.094, blue: 0.110, alpha: 1))
+    static let composerStroke = adaptive(
+        UIColor(red: 0.851, green: 0.871, blue: 0.898, alpha: 1),
+        UIColor(red: 0.165, green: 0.180, blue: 0.208, alpha: 1))
+    static let composerHighlight = adaptive(
+        UIColor(white: 1, alpha: 0.9),
+        UIColor(white: 1, alpha: 0.07))
+    /// The round buttons inside the composer.
+    static let control = adaptive(
+        UIColor(red: 0.937, green: 0.945, blue: 0.957, alpha: 1),
+        UIColor(red: 0.137, green: 0.153, blue: 0.176, alpha: 1))
+    static let controlStroke = adaptive(
+        UIColor(red: 0.875, green: 0.890, blue: 0.910, alpha: 1),
+        UIColor(red: 0.192, green: 0.212, blue: 0.243, alpha: 1))
 }
 
 enum LumenRadius {

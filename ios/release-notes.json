@@ -1,12 +1,14 @@
 {
-  "title": "Polish · 0.10.1",
-  "description": "A roomier message box with names that fit, a simpler model tray, and Providers by its name.",
+  "title": "Tools · 0.11",
+  "description": "Lumen searches the web, reads links and videos, researches, draws, makes files and charts, talks, and knows your project's files.",
   "notes": [
-    "The bottom of the message box no longer fades away behind the tabs: you see its full rounded outline and shadow.",
-    "The +, the model, the microphone and Send sit further in from the box's edges, with the corners curving evenly around them.",
-    "Model names fit in the message box: the full name, without catalogue details like \"Instruct\" or a release date.",
-    "The model tray goes straight from Auto and your layouts to every model. Favourites is always in the filter menu.",
-    "Router is now called Providers, and the tray's button for it shows what it opens.",
-    "Adding a model to a layout opens a short searchable list right in the layout, instead of a separate page that could stop responding."
+    "Questions about recent things search the web by themselves. Replies show numbered sources you can open.",
+    "Paste a link and Lumen reads the page. Paste a YouTube link and it watches the video.",
+    "Deep research is in the +: Lumen plans several searches, then writes a cited report.",
+    "Ask for a picture and Lumen makes one with your Cloudflare or Hugging Face key (their free allowance), ready to save or share.",
+    "Replies can draw charts and make Word, Excel, PowerPoint, PDF and other files you can preview and share.",
+    "Talk: with the message box empty, Send becomes Talk. Lumen listens, answers aloud, then listens again.",
+    "Projects can hold files. Replies in the project use the parts that fit and show which files they came from.",
+    "The model list shows only current models, Free is marked per model, each provider has its own card, and Gemini's icon shows."
   ]
 }

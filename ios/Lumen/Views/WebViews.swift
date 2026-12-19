@@ -11,6 +11,7 @@ struct ReplyActivityRow: View {
         case .searching: ("Searching the web", "globe")
         case .reading: ("Reading the page", "doc.text")
         case .watching: ("Watching the video", "play.rectangle")
+        case .drawing: ("Making the picture", "paintbrush")
         }
     }
 

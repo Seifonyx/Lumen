@@ -11,6 +11,8 @@ struct MessageRow: View {
     let edit: () -> Void
     let regenerate: () -> Void
     var openAttachment: ((ChatAttachment) -> Void)? = nil
+    /// A picture a reply made, read from this iPhone's copy.
+    var madeImage: ((ChatAttachment) -> UIImage?)? = nil
     @State private var copied = false
     @State private var copies = 0
     @State private var sourcesShown: SourcesTarget?
@@ -24,7 +26,9 @@ struct MessageRow: View {
         // Your messages sit in a bubble on the right; replies read as a page across the full width,
         // with their actions underneath once they finish (as in the AI apps people already know).
         VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
-            if let files = message.attachments, !files.isEmpty {
+            if !isUser, let files = message.attachments, let file = files.first, file.kind == .image, let image = madeImage?(file) {
+                MadeImage(image: image, name: message.imagePrompt ?? file.name)
+            } else if let files = message.attachments, !files.isEmpty {
                 ForEach(files) { file in
                     Button { openAttachment?(file) } label: {
                         Label(file.name, systemImage: file.kind == .image ? "photo" : "doc")
@@ -173,7 +177,7 @@ struct MessageRow: View {
 }
 
 /// Quiet icon actions under a message, each with a full 44 pt target.
-private struct MessageActionButtonStyle: ButtonStyle {
+struct MessageActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 44

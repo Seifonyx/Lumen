@@ -98,8 +98,16 @@ private struct MarkdownBlockView: View {
                     .foregroundStyle(LumenPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        case .code(let language, let code, _):
-            CodeBlock(language: language, code: code)
+        case .code(let language, let code, let closed):
+            if language?.lowercased() == "chart", closed, let spec = ChartSpec(json: code) {
+                ChartBlockView(spec: spec)
+            } else if language?.lowercased() == "chart" && !closed {
+                Label("Drawing a chart…", systemImage: "chart.bar").font(.subheadline).foregroundStyle(LumenPalette.muted)
+            } else if let file = GeneratedFile(info: language, content: code) {
+                FileCard(file: file, complete: closed)
+            } else {
+                CodeBlock(language: language, code: code)
+            }
         case .table(let header, let rows):
             MarkdownTable(header: header, rows: rows)
         case .rule:

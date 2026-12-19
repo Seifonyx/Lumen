@@ -63,6 +63,7 @@ targets:
         LSRequiresIPhoneOS: true
         NSMicrophoneUsageDescription: Lumen listens when you tap the microphone, so you can say your message instead of typing it.
         NSSpeechRecognitionUsageDescription: Lumen turns what you say into text on this iPhone. Your voice isn't sent anywhere by Lumen.
+        NSPhotoLibraryAddUsageDescription: Lumen saves the pictures it makes to Photos when you tap Save.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         UIApplicationSupportsIndirectInputEvents: true

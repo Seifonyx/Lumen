@@ -275,7 +275,7 @@ struct ChatView: View {
         }, openAttachment: { file in
             if file.kind == .text { previewAttachment = file }
             else { do { previewAttachment = try engine.attachment(id: file.id) } catch { engine.errorMessage = error.localizedDescription } }
-        })
+        }, madeImage: { file in (try? engine.attachment(id: file.id))?.data.flatMap { UIImage(data: $0) } })
     }
 
     private func conversationChanged(_ proxy: ScrollViewProxy) {

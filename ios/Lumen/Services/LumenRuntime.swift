@@ -54,6 +54,10 @@ import LumenCore
             guard let connections else { return nil }
             return Self.webHelper(connections)
         }
+        engine.imageMaker = { [weak connections] in
+            guard let connections else { return nil }
+            return ImageMaker.maker(connections)
+        }
         sync = CloudChatSync(engine: engine)
         updater = Self.makeUpdater()
         notifier.attach(to: engine)

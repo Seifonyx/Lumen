@@ -50,8 +50,10 @@ public struct HistoryLoadTicket: Sendable {
     /// Built-in tools: searching the web, reading linked pages and watching linked videos when a message needs it.
     @ObservationIgnored public var webTools = false
     /// A connected Gemini model that can search and watch for a model that can't, when there is one.
-    @ObservationIgnored public var webHelper: (() -> ReplyAttempt?)?
+    @ObservationIgnored public var webHelper: (@MainActor () -> ReplyAttempt?)?
     @ObservationIgnored public var linkReader = LinkReader()
+    /// Makes the picture a message asks for, with the image provider you connected. Nil when none is connected.
+    @ObservationIgnored public var imageMaker: (@MainActor () -> (@Sendable (String) async throws -> ChatAttachment)?)?
     @ObservationIgnored private let client: any AIStreamingClient
     @ObservationIgnored private let attachmentStore: any AttachmentStore
     @ObservationIgnored private var volatileAttachments: [String: ChatAttachment] = [:]
@@ -575,22 +577,29 @@ public struct HistoryLoadTicket: Sendable {
         let attempts = [ReplyAttempt(model: model, apiKey: apiKey)] + fallbacks
         streamingTask = Task { [weak self] in
             guard let self else { return }
+            let outcome: RaceOutcome?
+            if !research, webTools, let picture = await drawIfAsked(context.messages, replyID: replyID, ticket: ticket, chatID: chatID, account: account) {
+                outcome = picture
+            } else {
+            var request = context.messages
+            if webTools { request.insert(ChatMessage(id: "lumen-abilities", role: .system, content: ReplyAbilities.instructions()), at: 0) }
             var prepared: (messages: [ChatMessage], tools: ReplyTools)
             if research {
                 let helper = model.isGemini ? ReplyAttempt(model: model, apiKey: apiKey) : webHelper?()
                 var brief: [ChatMessage]?
                 if let helper {
-                    brief = await runResearch(messages: context.messages, helper: helper, replyID: replyID, ticket: ticket,
+                    brief = await runResearch(messages: request, helper: helper, replyID: replyID, ticket: ticket,
                                               chatID: chatID, account: account)
                 }
-                prepared = (brief ?? context.messages, .none)
+                prepared = (brief ?? request, .none)
             } else {
-                prepared = await prepareTools(messages: context.messages, model: model, replyID: replyID, ticket: ticket,
+                prepared = await prepareTools(messages: request, model: model, replyID: replyID, ticket: ticket,
                                               chatID: chatID, account: account)
             }
             guard owns(ticket, chatID: chatID, account: account) else { return }
-            let outcome = await race(attempts, messages: prepared.messages, tools: prepared.tools, replyID: replyID, pace: pace, order: order,
-                                     ticket: ticket, chatID: chatID, account: account)
+            outcome = await race(attempts, messages: prepared.messages, tools: prepared.tools, replyID: replyID, pace: pace, order: order,
+                                 ticket: ticket, chatID: chatID, account: account)
+            }
             guard let outcome, owns(ticket, chatID: chatID, account: account),
                   let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
             currentConversation.messages[i].activity = nil
@@ -1031,6 +1040,33 @@ public struct HistoryLoadTicket: Sendable {
         var request = messages
         request[lastUser].content = ResearchPlan.brief(question, steps: steps)
         return request
+    }
+
+    /// A message asking for a picture gets one, made by the connected image provider, instead of a written reply.
+    /// Nil when the message isn't asking for one or no image provider is connected: the model answers as usual.
+    private func drawIfAsked(_ messages: [ChatMessage], replyID: String, ticket: UUID, chatID: String, account: String) async -> RaceOutcome? {
+        guard let last = messages.last(where: { $0.role == .user }), last.attachments?.isEmpty != false,
+              let prompt = ImageIntent.prompt(last.content), let make = imageMaker?() else { return nil }
+        func reply(_ change: (inout ChatMessage) -> Void) {
+            guard owns(ticket, chatID: chatID, account: account),
+                  let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
+            change(&currentConversation.messages[i])
+        }
+        reply { $0.activity = .drawing; $0.imagePrompt = prompt; $0.modelID = "FLUX.1 schnell"; $0.route = nil }
+        let start = ContinuousClock.now
+        do {
+            let file = try await make(prompt)
+            guard owns(ticket, chatID: chatID, account: account) else { return nil }
+            try file.validate()
+            try attachmentStore.save(file, accountID: accountID)
+            reply { $0.attachments = [file.metadata]; $0.attachmentNames = [file.name]; $0.activity = nil }
+            Diagnostics.log(.reply, "image_made", ["reply": Diagnostics.hash(replyID), "bytes": file.size, "ms": ContinuousClock.now - start])
+            return .success
+        } catch {
+            guard owns(ticket, chatID: chatID, account: account) else { return nil }
+            Diagnostics.log(.reply, "image_failed", ["reply": Diagnostics.hash(replyID), "error": Diagnostics.kind(error)], level: .warning)
+            return .failure(error.localizedDescription)
+        }
     }
 
     /// One helper request, read whole: its text and the pages it found. Gives up after `limit`.

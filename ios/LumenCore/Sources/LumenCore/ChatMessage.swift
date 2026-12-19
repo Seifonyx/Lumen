@@ -16,7 +16,7 @@ public enum MessageStatus: Codable, Sendable, Equatable {
 
 /// Work a reply does before it starts answering, shown in its place until the first word.
 public enum ReplyActivity: String, Codable, Sendable {
-    case searching, reading, watching
+    case searching, reading, watching, drawing
 }
 
 public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
@@ -40,6 +40,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     /// You asked for deep research (the web's `deepResearch`), and the research behind this reply (`research`).
     public var deepResearch: Bool?
     public var research: ResearchProgress?
+    /// The picture this reply made, and what was asked for (the web's `imagePrompt`).
+    public var imagePrompt: String?
 
     public init(
         id: String = UUID().uuidString,

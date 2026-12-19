@@ -1,14 +1,9 @@
 {
-  "title": "Polish · 0.11.1",
-  "description": "Glass under the message box, a clearer model tray, better-looking replies, and Gemini replies that don't hang.",
+  "title": "Tables · 0.11.2",
+  "description": "Tables with long text are laid out properly.",
   "notes": [
-    "The chat scrolls on under the message box and tabs, behind frosted glass down to the screen's edge.",
-    "The model tray shows two whole cards side by side. Auto and layouts are tiles; providers are a list under them.",
-    "The provider you're using stays closed, with a check and the model's name in its header.",
-    "Source numbers sit apart from the words and read \"1, 2\". List numbers line up, and nested lists indent evenly.",
-    "Tables have a shaded header, a line under each row, and right-aligned numbers.",
-    "Swiping across a table or code scrolls it instead of opening the sidebar.",
-    "A Gemini reply that thinks but never answers is asked again without web search, instead of waiting and showing nothing.",
-    "Safety, speech and embedding models no longer appear in the list or get picked by Auto."
+    "A long cell wraps inside its own row, and the row grows to fit it, instead of spilling over the rows below.",
+    "Each column is as wide as its text needs. Narrow tables span the reply; wide ones scroll sideways.",
+    "A long column heading wraps onto two lines instead of widening its column."
   ]
 }

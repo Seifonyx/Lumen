@@ -176,58 +176,95 @@ private struct CodeBlock: View {
     }
 }
 
-/// A table as a table: a shaded header, a hairline under each row, numbers right-aligned in even figures, and
-/// long cells wrapping instead of stretching the table. Wider than the reply, it scrolls sideways on its own.
+/// A table as a table: a shaded header, a hairline under each row, numbers right-aligned in even figures. Each
+/// column is as wide as its text needs, up to a limit past which cells wrap; a row is as tall as its tallest cell.
+/// Columns are sized here from the text itself, so a wrapped cell always has the room it's drawn in. Narrow
+/// tables stretch to the reply's width; wide ones scroll sideways on their own.
 private struct MarkdownTable: View {
     let header: [String]
     let rows: [[String]]
-    @State private var width: CGFloat = 320
+    @State private var available: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
+    private static let padding: CGFloat = 12
     private var columns: Int { max(header.count, rows.map(\.count).max() ?? 0) }
+    private func text(_ row: [String], _ c: Int) -> String { c < row.count ? row[c] : "" }
 
     /// A column whose cells are all figures ("248", "46.5 g", "~650 kcal", "$12", "85%", "20–25 g").
     private func numeric(_ column: Int) -> Bool {
-        let cells = rows.compactMap { column < $0.count ? $0[column].trimmingCharacters(in: .whitespaces) : nil }
-            .filter { !$0.isEmpty && $0 != "-" && $0 != "—" }
+        let cells = rows.map { plain(text($0, column)) }.filter { !$0.isEmpty && $0 != "-" && $0 != "—" }
         return !cells.isEmpty && cells.allSatisfy {
-            $0.replacingOccurrences(of: "**", with: "")
-                .range(of: #"^[~≈<>+\-−]?[$€£]?\s?\d[\d,.\s]*(%|[a-zA-Z]{1,5})?(\s?[–-]\s?\d[\d,.]*\s?(%|[a-zA-Z]{1,5})?)?$"#, options: .regularExpression) != nil
+            $0.range(of: #"^[~≈<>+\-−]?[$€£]?\s?\d[\d,.\s]*(%|[a-zA-Z]{1,5})?(\s?[–-]\s?\d[\d,.]*\s?(%|[a-zA-Z]{1,5})?)?$"#, options: .regularExpression) != nil
         }
     }
 
-    private func cell(_ text: String, numeric trailing: Bool, header isHeader: Bool) -> some View {
+    private func plain(_ cell: String) -> String {
+        cell.replacingOccurrences(of: #"\*\*|__|`|\*|_"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The width each column's text needs on one line, capped so long cells wrap instead.
+    private var widths: [CGFloat] {
+        let body = UIFont.preferredFont(forTextStyle: .subheadline)
+        let bold = UIFont.systemFont(ofSize: body.pointSize, weight: .semibold)
+        let cap = min(max(available * 0.62, 150), 260)
+        return (0..<columns).map { c in
+            let head = (plain(text(header, c)) as NSString).size(withAttributes: [.font: bold]).width
+            // A header wraps onto two lines before it widens its column past the cells under it.
+            let cells = rows.map { (plain(text($0, c)) as NSString).size(withAttributes: [.font: body]).width }.max() ?? 0
+            let need = max(cells, min(head, max(cells, head / 2 + 8)))
+            return min(max(ceil(need) + 2, 44), cap) + Self.padding * 2
+        }
+    }
+
+    private func cell(_ text: String, width: CGFloat, numeric trailing: Bool, header isHeader: Bool) -> some View {
         Text(inlineText(text))
             .font(isHeader ? .subheadline.weight(.semibold) : trailing ? .subheadline.monospacedDigit() : .subheadline)
             .foregroundStyle(LumenPalette.ink)
             .multilineTextAlignment(trailing ? .trailing : .leading)
+            .lineSpacing(2)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(minWidth: 36, maxWidth: 230, alignment: trailing ? .trailing : .leading)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Self.padding)
             .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: trailing ? .trailing : .leading)
+            .frame(width: width, alignment: trailing ? .topTrailing : .topLeading)
+            .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func row(_ cells: [String], widths: [CGFloat], figures: [Bool], header: Bool) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(0..<widths.count, id: \.self) { c in
+                cell(text(cells, c), width: widths[c], numeric: figures[c], header: header)
+            }
+        }
+        // Every cell of the row as tall as the tallest one.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     var body: some View {
-        let columns = self.columns
         let figures = (0..<columns).map(numeric)
-        ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                GridRow {
-                    ForEach(0..<columns, id: \.self) { c in cell(c < header.count ? header[c] : "", numeric: figures[c], header: true) }
-                }
-                .background(LumenPalette.elevated)
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    Rectangle().fill(LumenPalette.stroke).frame(height: 0.5).gridCellUnsizedAxes(.horizontal)
-                    GridRow {
-                        ForEach(0..<columns, id: \.self) { c in cell(c < row.count ? row[c] : "", numeric: figures[c], header: false) }
-                    }
+        var widths = self.widths
+        // Narrower than the reply: the spare room goes to the text columns, so the table spans the reply.
+        let total = widths.reduce(0, +)
+        if available > 0, total < available, !widths.isEmpty {
+            let wordy = (0..<widths.count).filter { !figures[$0] }
+            let share = (available - total) / CGFloat(max(wordy.count, 1))
+            for c in wordy.isEmpty ? Array(0..<widths.count) : wordy { widths[c] += wordy.isEmpty ? (available - total) / CGFloat(widths.count) : share }
+        }
+        return ScrollView(.horizontal) {
+            VStack(alignment: .leading, spacing: 0) {
+                row(header, widths: widths, figures: figures, header: true)
+                    .background(LumenPalette.elevated)
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in
+                    Rectangle().fill(LumenPalette.stroke).frame(height: 0.5)
+                    row(cells, widths: widths, figures: figures, header: false)
                 }
             }
-            .frame(minWidth: width, alignment: .leading)
+            .frame(width: widths.reduce(0, +), alignment: .leading)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
         .clipShape(.rect(cornerRadius: LumenRadius.compact, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: LumenRadius.compact, style: .continuous)
@@ -235,6 +272,7 @@ private struct MarkdownTable: View {
                 .allowsHitTesting(false)
         }
         .keepsSidebarSwipe()
+        .id(typeSize)
     }
 }
 

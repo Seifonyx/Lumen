@@ -65,6 +65,11 @@ public enum WebChatCodec {
             message.modelID = fields["model"] as? String
             message.route = fields["route"] as? String
             message.thinking = fields["thinking"] as? String
+            let sources = (fields["sources"] as? [[String: Any]])?.compactMap { item -> WebSource? in
+                guard let url = item["url"] as? String, url.hasPrefix("http") else { return nil }
+                return WebSource(title: (item["title"] as? String) ?? url, url: url)
+            }
+            if let sources, !sources.isEmpty { message.sources = Array(sources.prefix(60)) }
         }
         return message
     }
@@ -123,6 +128,9 @@ public enum WebChatCodec {
             if let model = message.modelID ?? chat.selectedModelId, fields["model"] == nil || message.sourceMessageID != nil { fields["model"] = model }
             if let route = message.route { fields["route"] = route }
             if let thinking = message.thinking, !thinking.isEmpty { fields["thinking"] = String(thinking.prefix(60_000)) }
+            if let sources = message.sources, !sources.isEmpty {
+                fields["sources"] = sources.prefix(60).map { ["title": String($0.title.prefix(300)), "url": String($0.url.prefix(2048))] }
+            }
             if case .error = message.status {} else { fields.removeValue(forKey: "error") }
             if case .error(let error) = message.status { fields["error"] = error }
             if let attachments = message.attachments, !attachments.isEmpty, fields["files"] == nil {

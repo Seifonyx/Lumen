@@ -45,6 +45,15 @@ import LumenCore
         engine.health = ModelHealth(store: FileModelHealthStore())
         #endif
         connections.onKeyChanged = { [weak engine] provider in engine?.health?.forgiveProvider(provider) }
+        #if DEBUG && targetEnvironment(simulator)
+        engine.webTools = !DebugIntegration.enabled // UI tests never reach the real web
+        #else
+        engine.webTools = true
+        #endif
+        engine.webHelper = { [weak connections] in
+            guard let connections else { return nil }
+            return Self.webHelper(connections)
+        }
         sync = CloudChatSync(engine: engine)
         updater = Self.makeUpdater()
         notifier.attach(to: engine)
@@ -60,6 +69,27 @@ import LumenCore
                 #endif
             }
         }
+    }
+
+    /// The Gemini model that searches and watches for models that can't: a current Flash (fast, and on Google's free
+    /// plan), else any Gemini model with a key.
+    static func webHelper(_ connections: ProviderConnections) -> ReplyAttempt? {
+        let gemini = connections.usableModels.filter {
+            let id = $0.id.lowercased()
+            return $0.providerId == "gemini" && id.hasPrefix("gemini-") && !id.contains("image") && !id.contains("tts")
+        }
+        let ranked = gemini.sorted { lhs, rhs in
+            func rank(_ model: AIModel) -> Int {
+                let id = model.id.lowercased()
+                if id == "gemini-flash-latest" { return 0 }
+                if id.contains("flash") && !id.contains("lite") { return 1 }
+                if id.contains("flash") { return 2 }
+                return 3
+            }
+            return rank(lhs) == rank(rhs) ? lhs.id > rhs.id : rank(lhs) < rank(rhs)
+        }
+        guard let model = ranked.first, let key = connections.key(for: model) else { return nil }
+        return ReplyAttempt(model: model, apiKey: key)
     }
 
     private static func makeUpdater() -> AppUpdater {

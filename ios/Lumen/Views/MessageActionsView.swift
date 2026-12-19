@@ -13,6 +13,7 @@ struct MessageRow: View {
     var openAttachment: ((ChatAttachment) -> Void)? = nil
     @State private var copied = false
     @State private var copies = 0
+    @State private var sourcesShown: SourcesTarget?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(ReadAloud.self) private var readAloud
     private var reading: Bool { readAloud.speakingID == message.id }
@@ -58,7 +59,9 @@ struct MessageRow: View {
                     }
                 }
             } else if message.content.isEmpty && message.status == .streaming {
-                if message.thinking?.isEmpty != false {
+                if let activity = message.activity {
+                    ReplyActivityRow(activity: activity)
+                } else if message.thinking?.isEmpty != false {
                     Image(systemName: "circle.fill")
                         .font(.caption)
                         .foregroundStyle(LumenPalette.ink)
@@ -68,7 +71,18 @@ struct MessageRow: View {
                 }
             } else {
                 // A reply's memory lines are hidden even while they are being written.
-                MessageContent(text: message.status == .streaming ? MemoryRules.hidingLines(message.content) : message.content)
+                MessageContent(text: message.status == .streaming ? MemoryRules.hidingLines(message.content) : message.content,
+                               sources: message.sources?.count ?? 0)
+                    .environment(\.openURL, OpenURLAction { url in
+                        guard url.scheme == "lumen-cite", let sources = message.sources else { return .systemAction }
+                        let n = Int(url.absoluteString.dropFirst("lumen-cite:".count)) ?? 1
+                        sourcesShown = SourcesTarget(sources: sources, highlight: n - 1)
+                        return .handled
+                    })
+            }
+            if !isUser, let sources = message.sources, !sources.isEmpty, !message.content.isEmpty {
+                SourcesPill(sources: sources) { sourcesShown = SourcesTarget(sources: sources) }
+                    .padding(.top, 4)
             }
             if case .error(let error) = message.status {
                 Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.secondary)
@@ -101,6 +115,7 @@ struct MessageRow: View {
             }
         }
         .sensoryFeedback(.success, trigger: copies)
+        .sheet(item: $sourcesShown) { SourcesSheet(target: $0) }
         .accessibilityIdentifier(message.role.rawValue + "Message")
     }
 

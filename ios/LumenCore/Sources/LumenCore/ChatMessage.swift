@@ -14,6 +14,11 @@ public enum MessageStatus: Codable, Sendable, Equatable {
     case error(String)
 }
 
+/// Work a reply does before it starts answering, shown in its place until the first word.
+public enum ReplyActivity: String, Codable, Sendable {
+    case searching, reading, watching
+}
+
 public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public let id: String
     public let role: MessageRole
@@ -28,6 +33,10 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var route: String?
     /// A thinking model's reasoning before its answer (the web's `thinking`).
     public var thinking: String?
+    /// The pages the reply used, numbered as its [n] marks (the web's `sources`).
+    public var sources: [WebSource]?
+    /// What the reply is doing before its first word. Kept on this iPhone only.
+    public var activity: ReplyActivity?
 
     public init(
         id: String = UUID().uuidString,

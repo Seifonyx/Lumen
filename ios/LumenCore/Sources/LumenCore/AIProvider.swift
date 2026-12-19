@@ -52,12 +52,16 @@ public struct AIModel: Identifiable, Codable, Sendable, Equatable, Hashable {
 public enum ReplyChunk: Sendable, Equatable {
     case text(String)
     case reasoning(String)
+    /// The pages a searching model used, and which parts of its answer each one backs.
+    case sources([WebSource], [WebCitation])
 }
 
 public protocol AIStreamingClient: Sendable {
     func stream(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<String, Error>
     /// The reply with any reasoning kept apart. Clients that only stream text get this for free.
     func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<ReplyChunk, Error>
+    /// The same, with tools such as web search where the model has them. Clients without tools ignore them.
+    func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String, tools: ReplyTools) async throws -> AsyncThrowingStream<ReplyChunk, Error>
     /// Opens connections to these models' servers ahead of a message, so the reply starts sooner. Optional.
     func warm(_ models: [AIModel])
 }
@@ -74,6 +78,9 @@ public extension AIStreamingClient {
             }
             continuation.onTermination = { @Sendable _ in task.cancel() }
         }
+    }
+    func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String, tools: ReplyTools) async throws -> AsyncThrowingStream<ReplyChunk, Error> {
+        try await streamChunks(messages: messages, model: model, apiKey: apiKey)
     }
     func warm(_ models: [AIModel]) {}
 }
@@ -146,6 +153,10 @@ public struct OpenAICompatibleStreamingClient: AIStreamingClient {
     }
 
     public func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<ReplyChunk, Error> {
+        try await streamChunks(messages: messages, model: model, apiKey: apiKey, tools: .none)
+    }
+
+    public func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String, tools: ReplyTools) async throws -> AsyncThrowingStream<ReplyChunk, Error> {
         guard let provider = model.provider else { throw ProviderRequestError.unsupportedProvider(model.providerId) }
         let base = try apiBase(for: model)
         var endpoint: URL
@@ -158,7 +169,7 @@ public struct OpenAICompatibleStreamingClient: AIStreamingClient {
         case .anthropic: endpoint = base.appendingPathComponent("messages")
         case .openAI: endpoint = base.appendingPathComponent("chat/completions")
         }
-        let body = try ProviderInput.body(messages: messages, model: model)
+        let body = try ProviderInput.body(messages: messages, model: model, tools: tools)
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -347,6 +358,9 @@ final class ProviderStreamHandler: @unchecked Sendable {
                     guard let text = part["text"] as? String, !text.isEmpty else { continue }
                     emit([part["thought"] as? Bool == true ? .reasoning(text) : .text(text)])
                 }
+                if let grounding = candidates?.first?["groundingMetadata"] as? [String: Any], let found = Self.sources(grounding) {
+                    emit([.sources(found.0, found.1)])
+                }
             case .anthropic:
                 let delta = json["delta"] as? [String: Any]
                 if let text = delta?["text"] as? String { emit([.text(text)]) }
@@ -365,10 +379,30 @@ final class ProviderStreamHandler: @unchecked Sendable {
         for chunk in chunks where !finished {
             switch chunk {
             case .text(let text), .reasoning(let text): if text.isEmpty { continue }
+            case .sources(let found, _): if found.isEmpty { continue }
             }
             delivered = true
             continuation.yield(chunk)
         }
+    }
+
+    /// Gemini's grounding: the pages it searched (each a redirect link titled by its site) and the parts of the
+    /// answer each one supports.
+    static func sources(_ grounding: [String: Any]) -> ([WebSource], [WebCitation])? {
+        let chunks = grounding["groundingChunks"] as? [[String: Any]] ?? []
+        let sources = chunks.compactMap { chunk -> WebSource? in
+            guard let web = chunk["web"] as? [String: Any], let uri = web["uri"] as? String, uri.hasPrefix("https://") else { return nil }
+            let title = (web["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return WebSource(title: title?.isEmpty == false ? String(title!.prefix(200)) : uri, url: String(uri.prefix(2048)))
+        }
+        guard !sources.isEmpty, sources.count == chunks.count else { return sources.isEmpty ? nil : (sources, []) }
+        let supports = grounding["groundingSupports"] as? [[String: Any]] ?? []
+        let citations = supports.compactMap { support -> WebCitation? in
+            guard let text = (support["segment"] as? [String: Any])?["text"] as? String,
+                  let indices = support["groundingChunkIndices"] as? [Int] else { return nil }
+            return WebCitation(text: text, sources: indices)
+        }
+        return (Array(sources.prefix(30)), citations)
     }
 
     private func finish(_ error: (any Error)?) {

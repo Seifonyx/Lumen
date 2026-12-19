@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.11.2",
+          "date": "2026-12-19",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.11.2/Lumen.ipa",
+          "size": 8908724,
+          "sha256": "272d01ec3a90830f9e539a4d0f1515e9a15f8a57055a840dcf364a4a4cdd00d9",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Tables with long text are laid out properly.\n\n\u2022 A long cell wraps inside its own row, and the row grows to fit it, instead of spilling over the rows below.\n\u2022 Each column is as wide as its text needs. Narrow tables span the reply; wide ones scroll sideways.\n\u2022 A long column heading wraps onto two lines instead of widening its column."
+        },
+        {
           "version": "0.11.1",
           "date": "2026-12-19",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.11.1/Lumen.ipa",

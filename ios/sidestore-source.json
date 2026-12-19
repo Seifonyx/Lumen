@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.9.0",
+          "date": "2026-12-19",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.9.0/Lumen.ipa",
+          "size": 8277188,
+          "sha256": "d315f76fda3fdb35c401a1fa29f23b25f9678f8a32524c96bec15643dadfec71",
+          "minOSVersion": "26.0",
+          "localizedDescription": "A tab bar for Chat, Projects and Library, and a quicker model picker.\n\n\u2022 Chat, Projects and Library are tabs at the foot of the screen, each a page of its own: swipe along the bar to move between them, or touch and hold a tab for your recent chats or projects.\n\u2022 The sidebar holds your chats, sections, search and Settings, with New chat at the foot.\n\u2022 Sections are groups in your chat list, like Recents: touch and hold a chat, or drag it, to move it into one.\n\u2022 Tap the model name for a quick switch between Auto and your recent models; the full list filters from one menu.\n\u2022 Every provider shows its own icon, and favourite models show a star by their name.\n\u2022 Touch and hold a model for its details: how fast it starts answering here, how much it remembers and what it reads.\n\u2022 Lumen's colour is kept for the buttons that matter, like Send; everything else is calmer."
+        },
+        {
           "version": "0.8.1",
           "date": "2026-12-18",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.8.1/Lumen.ipa",

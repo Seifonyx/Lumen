@@ -1,14 +1,12 @@
 {
-  "title": "Layouts · 0.10.0",
-  "description": "Choose what answers from the message box, and make layouts: your own models in order, with fallbacks.",
+  "title": "Polish · 0.10.1",
+  "description": "A roomier message box with names that fit, a simpler model tray, and Providers by its name.",
   "notes": [
-    "The message box is a solid bar now, not glass: what you write on top, and +, the model, the microphone and Send under it.",
-    "What answers sits beside the +. Tap it for the model tray, which opens halfway with everything most messages need.",
-    "Layouts: pick models in the order to try them. If the first hasn't started after a few seconds, the next one starts too, and whichever speaks first answers.",
-    "A layout also moves on when a model fails or hits a limit. You can turn that off.",
-    "Each reply from a layout says which of its models answered, and why it moved on.",
-    "The tray shows Auto and your layouts as cards, then your models: the one in use, your favourites and recent ones.",
-    "Pull the tray up for every model, by provider. Search is at its foot; the filter is top left and Connect a provider top right.",
-    "The top bar shows the chat's name."
+    "The bottom of the message box no longer fades away behind the tabs: you see its full rounded outline and shadow.",
+    "The +, the model, the microphone and Send sit further in from the box's edges, with the corners curving evenly around them.",
+    "Model names fit in the message box: the full name, without catalogue details like \"Instruct\" or a release date.",
+    "The model tray goes straight from Auto and your layouts to every model. Favourites is always in the filter menu.",
+    "Router is now called Providers, and the tray's button for it shows what it opens.",
+    "Adding a model to a layout opens a short searchable list right in the layout, instead of a separate page that could stop responding."
   ]
 }

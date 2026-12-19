@@ -197,6 +197,22 @@ struct ChatView: View {
             .padding(.top, 6)
             // Above the tab bar when it's there (it brings its own spacing).
             .padding(.bottom, tabBarRoom > 0 ? tabBarRoom : 8)
+            .background(alignment: .bottom) {
+                // With the tab bar here, the page's colour from halfway down the message box to the screen's
+                // edge: the conversation scrolls away behind the box and the tabs, and the box keeps its whole
+                // outline and shadow (the tab bar leaves this page's backdrop to it).
+                if tabBarRoom > 0 {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [LumenPalette.canvas.opacity(0), LumenPalette.canvas], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 24)
+                        LumenPalette.canvas
+                    }
+                    .frame(height: tabBarRoom + 64)
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
         }
         .overlay(alignment: .top) {
             if memoryNoticeVisible {
@@ -319,7 +335,7 @@ struct ChatView: View {
                 .font(.system(.title2, design: .default, weight: .semibold))
                 .foregroundStyle(LumenPalette.ink)
             if !hasModel {
-                Text("Connect a provider in Settings › Router, then choose a model.")
+                Text("Connect a provider in Settings › Providers, then choose a model.")
                     .font(.subheadline)
                     .foregroundStyle(LumenPalette.muted)
                 Button("Choose a model", action: chooseModel)
@@ -413,8 +429,8 @@ struct ChatView: View {
                 .font(.body)
                 .focused(focused)
                 .onChange(of: focused.wrappedValue) { _, isFocused in if isFocused { warmConnections() } }
-                .padding(.horizontal, 10)
-                .padding(.top, 10)
+                .padding(.horizontal, 8)
+                .padding(.top, 12)
                 .padding(.bottom, 4)
                 .accessibilityLabel("Message Lumen")
                 .accessibilityIdentifier("messageComposer")
@@ -459,8 +475,10 @@ struct ChatView: View {
                 .accessibilityIdentifier("sendMessage")
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.bottom, 4)
+        // The round buttons sit 12 points in from the box's edge on every side, the same as its corners curve
+        // around them (30 = 18 + 12), so they rest inside the box instead of pressing on its outline.
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
         .background { ComposerSurface() }
     }
 
@@ -468,7 +486,8 @@ struct ChatView: View {
     private var modelChip: some View {
         let layout = self.layout
         let model = autoModel || layout != nil ? nil : engine.selectedModel
-        let title = autoModel ? "Auto" : layout?.name ?? model?.name ?? "Choose a model"
+        // The chip's name drops catalogue details ("Instruct", dates); the full name is what VoiceOver reads.
+        let title = autoModel ? "Auto" : layout?.name ?? model.map { ModelNames.short($0.name) } ?? "Choose a model"
         return Button(action: chooseModel) {
             HStack(spacing: 7) {
                 if let model {
@@ -485,6 +504,8 @@ struct ChatView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(LumenPalette.ink)
                         .lineLimit(1)
+                        // A long name shrinks a little before it would ever be cut short.
+                        .minimumScaleFactor(0.8)
                         .truncationMode(.tail)
                 }
                 Image(systemName: "chevron.down")
@@ -500,7 +521,9 @@ struct ChatView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .layoutPriority(-1)
+        // First claim on the row's room (the round buttons keep their size): the space beside it only takes
+        // what the name doesn't need, so the name isn't cut short to leave a gap.
+        .layoutPriority(1)
         .accessibilityShowsLargeContentViewer { Label(title, systemImage: autoModel ? "sparkles" : "cpu") }
         .accessibilityLabel("Model: " + (autoModel ? "Auto" : layout.map { $0.name + " layout" } ?? model?.name ?? "Not selected"))
         .accessibilityHint("Choose Auto, a layout or a model")
@@ -607,7 +630,7 @@ struct ChatView: View {
                   let key = connections.key(for: plan.model) else {
                 Diagnostics.log(.reply, "auto_no_model", ["image": hasImage, "candidates": connectedModels.count], level: .warning)
                 engine.errorMessage = hasImage ? "None of your connected models can read photos. Connect one that can, or choose a model."
-                                               : "Connect a provider in Settings › Router first."
+                                               : "Connect a provider in Settings › Providers first."
                 return
             }
             // Why Auto chose this model (never the message itself: only its length and kind).
@@ -634,7 +657,7 @@ struct ChatView: View {
 private struct ComposerSurface: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
         shape
             .fill(LinearGradient(colors: [LumenPalette.composerTop, LumenPalette.composerBottom], startPoint: .top, endPoint: .bottom))
             .overlay(shape.strokeBorder(LumenPalette.composerStroke, lineWidth: 1))

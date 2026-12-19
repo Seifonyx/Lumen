@@ -343,6 +343,9 @@ final class LumenUITests: XCTestCase {
             XCTAssertTrue(app.buttons["attachFile"].exists)
             XCTAssertTrue(app.buttons["sendMessage"].exists)
             XCTAssertTrue(app.buttons["chooseModel"].exists)
+            // The whole message box stays clear of the tabs under it.
+            XCTAssertLessThanOrEqual(app.buttons["sendMessage"].frame.maxY, app.buttons["tab-chat"].frame.minY - 6,
+                                     "The message box must sit above the tab bar")
             capture("chat-\(theme.lowercased())")
             composer.tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
@@ -364,7 +367,7 @@ final class LumenUITests: XCTestCase {
             let newChatRow = app.buttons["sidebarNewChat"]
             XCTAssertTrue(newChatRow.waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["sidebarSearchButton"].exists)
-            // Nothing in the sidebar leads to a screen that isn't built yet; Router lives in Settings.
+            // Nothing in the sidebar leads to a screen that isn't built yet; Providers lives in Settings.
             for placeholder in ["sidebar-projects", "sidebar-router", "sidebar-search", "sidebar-archive"] {
                 XCTAssertFalse(app.buttons[placeholder].exists, placeholder + " must not be offered")
             }
@@ -397,7 +400,7 @@ final class LumenUITests: XCTestCase {
         }
         capture("direct-provider-connected")
         app.navigationBars["Groq"].buttons["BackButton"].tap()
-        app.navigationBars["Router"].buttons["BackButton"].tap()
+        app.navigationBars["Providers"].buttons["BackButton"].tap()
         app.navigationBars["Settings"].buttons["Done"].tap()
         openModelPicker()
         tapModel(app.buttons["model-groq-fixture-model"])
@@ -783,7 +786,7 @@ final class LumenUITests: XCTestCase {
         executionTimeAllowance = 240
         launchCleanChat()
         defer { app.terminate() }
-        // Text size is audited on Lumen's own screens (chat, sidebar); Settings, Router and Models are standard
+        // Text size is audited on Lumen's own screens (chat, sidebar); Settings, Providers and Models are standard
         // iOS lists whose text the system scales, and are audited for descriptions.
         func audit(_ screen: String, textSize: Bool = false) throws {
             let types: XCUIAccessibilityAuditType = textSize ? [.sufficientElementDescription, .dynamicType] : [.sufficientElementDescription]
@@ -807,9 +810,9 @@ final class LumenUITests: XCTestCase {
         settings()
         try audit("settings")
         app.buttons["providerSettings"].tap()
-        XCTAssertTrue(app.navigationBars["Router"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Providers"].waitForExistence(timeout: 5))
         try audit("router")
-        app.navigationBars["Router"].buttons["BackButton"].tap()
+        app.navigationBars["Providers"].buttons["BackButton"].tap()
         app.navigationBars["Settings"].buttons["Done"].tap()
         openModelPicker()
         XCTAssertTrue(app.navigationBars["Models"].waitForExistence(timeout: 5))
@@ -866,6 +869,13 @@ final class LumenUITests: XCTestCase {
         defer { app.terminate() }
         signInAndChooseModel()
         openModelPicker()
+        // Favourites is always one of the filters, and says how to add one while it's empty.
+        app.buttons["modelFilter"].tap()
+        let favouritesFilter = app.buttons["Favourites"]
+        XCTAssertTrue(favouritesFilter.waitForExistence(timeout: 3), "Favourites must be a filter")
+        favouritesFilter.tap()
+        XCTAssertTrue(app.staticTexts["No favourites yet"].waitForExistence(timeout: 3))
+        app.buttons["Show all models"].tap()
         let auto = app.buttons["model-auto"]
         XCTAssertTrue(auto.waitForExistence(timeout: 5), "Auto must be offered once a provider is connected")
         auto.tap()
@@ -888,6 +898,8 @@ final class LumenUITests: XCTestCase {
         XCTAssertEqual(thought.value as? String, "Hidden")
         thought.tap()
         let reasoning = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Weighing the fixture question.'")).firstMatch
+        // A tap as the reply settles (the scroll to its end) can land before the toggle is there to take it.
+        if !reasoning.waitForExistence(timeout: 4), thought.value as? String == "Hidden" { thought.tap() }
         XCTAssertTrue(reasoning.waitForExistence(timeout: 5), "Opening it shows the reasoning")
         XCTAssertEqual(thought.value as? String, "Shown")
         capture("thinking-reply")
@@ -906,12 +918,9 @@ final class LumenUITests: XCTestCase {
             app.buttons["layoutAddModel"].tap()
             let pick = app.buttons["layoutPick-groq-" + model]
             XCTAssertTrue(pick.waitForExistence(timeout: 5), "Every connected model can join a layout")
-            // A tap while the page is still sliding in can be lost: tap again until it goes back to the layout.
-            for _ in 0..<3 where pick.exists {
-                pick.tap()
-                if pick.waitForNonExistence(timeout: 3) { break }
-            }
-            XCTAssertFalse(pick.exists, "Picking a model goes back to the layout")
+            // The list opens inside the layout, and picking adds the model and closes it.
+            pick.tap()
+            XCTAssertTrue(pick.waitForNonExistence(timeout: 5), "Picking a model adds it and closes the list")
         }
         capture("layout-editor")
         app.buttons["saveLayout"].tap()
@@ -1132,7 +1141,7 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Groq didn't accept this API key. Check that it's complete and still active."].waitForExistence(timeout: 10))
         capture("provider-rejected-key")
         app.navigationBars["Groq"].buttons["BackButton"].tap()
-        app.navigationBars["Router"].buttons["BackButton"].tap()
+        app.navigationBars["Providers"].buttons["BackButton"].tap()
         app.navigationBars["Settings"].buttons["Done"].tap()
         XCTAssertEqual(composer.value as? String, "Keep my question")
         XCTAssertFalse(app.buttons["sendMessage"].isEnabled)

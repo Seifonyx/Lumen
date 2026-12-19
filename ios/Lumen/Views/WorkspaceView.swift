@@ -8,7 +8,7 @@ enum WorkspaceRoute: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .search: "Search"
         case .archive: "Archived chats"
-        case .router: "Router"
+        case .router: "Providers"
         case .library: "Library"
         }
     }

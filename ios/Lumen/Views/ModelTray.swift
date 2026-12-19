@@ -2,8 +2,8 @@ import SwiftUI
 import LumenCore
 
 /// What answers your messages, chosen from the composer's model chip. The tray opens halfway with everything most
-/// messages need: Auto and your layouts as cards, then your models (the one in use, favourites, recent). Pull it
-/// up for every model, by provider; search at its foot turns the list into one list of matches.
+/// messages need: Auto and your layouts as cards, then every model by provider (Favourites in the filter menu).
+/// Search at its foot turns the list into one list of matches.
 struct ModelTray: View {
     @Bindable var engine: ChatEngine
     @Bindable var connections: ProviderConnections
@@ -27,11 +27,8 @@ struct ModelTray: View {
     @AppStorage("lumen.layoutsJSON") private var layoutsText = ""
     /// Favourite models, one "provider:model" per line.
     @AppStorage("lumen.favouriteModels") private var favouritesText = ""
-    /// The models you picked most recently, newest first, one "provider:model" per line.
-    @AppStorage("lumen.recentModels") private var recentText = ""
 
     private var favourites: Set<String> { Set(favouritesText.split(separator: "\n").map(String.init)) }
-    private var recentKeys: [String] { recentText.split(separator: "\n").map(String.init) }
     private var layouts: [ModelLayout] { ModelLayouts.decode(layoutsText) }
     private var health: ModelHealthSnapshot { engine.health?.snapshot() ?? .empty }
     private var searching: Bool { !query.isEmpty }
@@ -44,8 +41,10 @@ struct ModelTray: View {
         let health = self.health, favourites = self.favourites
         let all = connections.models
         let shown = all.filter { matches($0, health, favourites) }
-        let available = ModelFilter.allCases.filter { option in all.contains { option.includes($0, health: health, favourites: favourites) } }
-        let yours = searching ? [] : yourModels(shown, favourites: favourites)
+        // Favourites is always offered (it explains itself when empty); the rest only when some model fits.
+        let available = ModelFilter.allCases.filter { option in
+            option == .favourites || all.contains { option.includes($0, health: health, favourites: favourites) }
+        }
         NavigationStack {
             List {
                 if sync.isLoadingKeys || !connections.loading.isEmpty {
@@ -55,11 +54,6 @@ struct ModelTray: View {
                     Section { modes(count: all.count, connected: all) }
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
-                }
-                if !yours.isEmpty {
-                    Section {
-                        ForEach(yours, id: \.key) { model in row(model, showProvider: true, health: health, favourites: favourites, place: "your") }
-                    } header: { header("Your models") }
                 }
                 if searching {
                     if !shown.isEmpty {
@@ -89,9 +83,10 @@ struct ModelTray: View {
             .navigationTitle("Models")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if available.count > 1 { ToolbarItem(placement: .topBarLeading) { filterMenu(available) } }
+                if !all.isEmpty { ToolbarItem(placement: .topBarLeading) { filterMenu(available) } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Connect a provider", systemImage: "plus") { connecting = true }
+                    // Opens Providers, where API keys are connected: not a + that could read as "add a model".
+                    Button("Providers", systemImage: "server.rack") { connecting = true }
                         .accessibilityIdentifier("modelsConnectProvider")
                 }
                 // Search at the tray's foot, where the thumb is.
@@ -279,8 +274,6 @@ struct ModelTray: View {
         autoModel = false
         activeLayout = ""
         engine.selectModel(model)
-        let recent = [model.key] + recentKeys.filter { $0 != model.key }
-        recentText = recent.prefix(6).joined(separator: "\n")
         dismiss()
     }
 
@@ -310,22 +303,6 @@ struct ModelTray: View {
     }
 
     // MARK: Lists
-
-    /// Up to four: the model in use, then favourites (most recently used first), then recent ones. Never twice.
-    private func yourModels(_ pool: [AIModel], favourites: Set<String>) -> [AIModel] {
-        var keys: [String] = []
-        if let model = modelInUse { keys.append(model.key) }
-        keys += recentKeys.filter { favourites.contains($0) }
-        keys += favourites.sorted()
-        keys += recentKeys
-        var seen = Set<String>()
-        var out: [AIModel] = []
-        for key in keys where seen.insert(key).inserted {
-            if let model = pool.first(where: { $0.key == key }) { out.append(model) }
-            if out.count == 4 { break }
-        }
-        return out
-    }
 
     private func providerCount(_ models: [AIModel]) -> String {
         let providers = Set(models.map(\.providerId)).count
@@ -367,7 +344,16 @@ struct ModelTray: View {
     }
 
     @ViewBuilder private func emptyStates(shown: [AIModel], all: [AIModel]) -> some View {
-        if narrowing && shown.isEmpty && !all.isEmpty {
+        if filter == .favourites && shown.isEmpty && !searching && !all.isEmpty {
+            ContentUnavailableView {
+                Label("No favourites yet", systemImage: "star")
+            } description: {
+                Text("Swipe left on a model, or touch and hold it, to add it to your favourites.")
+            } actions: {
+                Button("Show all models") { withAnimation { filter = nil } }
+            }
+            .listRowBackground(Color.clear)
+        } else if narrowing && shown.isEmpty && !all.isEmpty {
             ContentUnavailableView {
                 Label("No models match", systemImage: "line.3.horizontal.decrease")
             } description: {
@@ -379,7 +365,7 @@ struct ModelTray: View {
         }
         if all.isEmpty && connections.loading.isEmpty && !sync.isLoadingKeys {
             Section {
-                Text("Connect a provider with the + above to choose from the models your API key offers.")
+                Text("Connect a provider in Providers, at the top right, to choose from the models your API key offers.")
                     .foregroundStyle(LumenPalette.muted)
                 if let error = sync.keyErrorMessage { Text(error).font(.footnote).foregroundStyle(.red) }
                 if connections.accountID != "device" {
@@ -452,8 +438,7 @@ struct ModelTray: View {
         .accessibilityIdentifier("modelProvider-" + provider.rawValue)
     }
 
-    /// `place` names a shortcut list (Your models) a model also appears in, so each row keeps its own identifier.
-    private func row(_ model: AIModel, showProvider: Bool, health: ModelHealthSnapshot, favourites: Set<String>, place: String? = nil) -> some View {
+    private func row(_ model: AIModel, showProvider: Bool, health: ModelHealthSnapshot, favourites: Set<String>) -> some View {
         let selected = modelInUse?.id == model.id && modelInUse?.providerId == model.providerId
         let starred = favourites.contains(model.key)
         let measured = health.measured(model)
@@ -495,7 +480,7 @@ struct ModelTray: View {
         }
         .buttonStyle(.plain)
         .listRowBackground(selected ? LumenPalette.selection : LumenPalette.surface)
-        .accessibilityIdentifier("model-" + (place.map { $0 + "-" } ?? "") + model.providerId + "-" + model.id)
+        .accessibilityIdentifier("model-" + model.providerId + "-" + model.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityValue(starred ? "Favourite" : "")
         .swipeActions(edge: .leading) {
@@ -525,7 +510,9 @@ struct LayoutEditor: View {
     let delete: (ModelLayout) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ModelLayout
+    /// The list of models to add, open right under the order (no page or sheet over the tray, which could lose taps).
     @State private var adding = false
+    @State private var addQuery = ""
     @FocusState private var naming: Bool
 
     init(target: LayoutEditTarget, models: [AIModel], save: @escaping (ModelLayout) -> Void, delete: @escaping (ModelLayout) -> Void) {
@@ -539,6 +526,21 @@ struct LayoutEditor: View {
     private var name: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var valid: Bool { !name.isEmpty && !draft.models.isEmpty }
     private func model(_ key: String) -> AIModel? { models.first { $0.key == key } }
+    /// Connected models not in the layout yet, narrowed by the search.
+    private var addable: [AIModel] {
+        let rest = models.filter { !draft.models.contains($0.key) }
+        let query = addQuery.trimmingCharacters(in: .whitespaces)
+        return query.isEmpty ? rest : rest.filter {
+            $0.name.localizedCaseInsensitiveContains(query) || ($0.provider?.name.localizedCaseInsensitiveContains(query) ?? false)
+        }
+    }
+    private func add(_ model: AIModel) {
+        withAnimation(.snappy) {
+            draft.models.append(model.key)
+            adding = false
+            addQuery = ""
+        }
+    }
 
     var body: some View {
         List {
@@ -576,8 +578,11 @@ struct LayoutEditor: View {
                 }
                 .onMove { draft.models.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { draft.models.remove(atOffsets: $0) }
-                if draft.models.count < ModelLayout.maxModels {
-                    Button { adding = true } label: {
+                if draft.models.count < ModelLayout.maxModels && !adding {
+                    Button {
+                        naming = false
+                        withAnimation(.snappy) { adding = true }
+                    } label: {
                         Label(draft.models.isEmpty ? "Add a model" : "Add a fallback", systemImage: "plus")
                     }
                     .accessibilityIdentifier("layoutAddModel")
@@ -586,6 +591,49 @@ struct LayoutEditor: View {
                 Text("Try in order")
             } footer: {
                 Text(draft.models.count > 1 ? "The first answers. Drag to change the order." : "Add a fallback for when the first one is slow or fails.")
+            }
+
+            if adding {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(LumenPalette.muted).accessibilityHidden(true)
+                        TextField("Search models", text: $addQuery)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .submitLabel(.search)
+                            .accessibilityIdentifier("layoutSearch")
+                    }
+                    ForEach(addable, id: \.key) { model in
+                        Button { add(model) } label: {
+                            HStack(spacing: 12) {
+                                ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 30)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(model.name).foregroundStyle(LumenPalette.ink).lineLimit(2)
+                                    Text(model.provider?.name ?? model.providerId).font(.footnote).foregroundStyle(LumenPalette.muted)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "plus.circle").foregroundStyle(LumenPalette.muted).accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Adds it to the end of the order")
+                        .accessibilityIdentifier("layoutPick-" + model.providerId + "-" + model.id)
+                    }
+                    if addable.isEmpty {
+                        Text(addQuery.isEmpty ? "Every connected model is in this layout." : "No models match “\(addQuery)”.")
+                            .foregroundStyle(LumenPalette.muted)
+                    }
+                } header: {
+                    HStack {
+                        Text(draft.models.isEmpty ? "Add a model" : "Add a fallback")
+                        Spacer()
+                        Button("Cancel") { withAnimation(.snappy) { adding = false; addQuery = "" } }
+                            .font(.footnote.weight(.semibold))
+                            .textCase(nil)
+                            .accessibilityIdentifier("layoutCancelAdd")
+                    }
+                }
             }
 
             Section {
@@ -629,50 +677,5 @@ struct LayoutEditor: View {
             }
         }
         .onAppear { if target.isNew && draft.name.isEmpty { naming = true } }
-        // A page inside the tray, not a second sheet over it.
-        .navigationDestination(isPresented: $adding) {
-            LayoutModelPicker(models: models.filter { !draft.models.contains($0.key) }) { model in
-                draft.models.append(model.key)
-                adding = false
-            }
-        }
-    }
-}
-
-/// One model to add to a layout, from every connected one.
-private struct LayoutModelPicker: View {
-    let models: [AIModel]
-    let pick: (AIModel) -> Void
-    @State private var query = ""
-
-    private var shown: [AIModel] {
-        query.isEmpty ? models : models.filter {
-            $0.name.localizedCaseInsensitiveContains(query) || ($0.provider?.name.localizedCaseInsensitiveContains(query) ?? false)
-        }
-    }
-
-    var body: some View {
-        List(shown, id: \.key) { model in
-            Button { pick(model) } label: {
-                HStack(spacing: 12) {
-                    ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 30)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(model.name).foregroundStyle(LumenPalette.ink).lineLimit(2)
-                        Text(model.provider?.name ?? model.providerId).font(.footnote).foregroundStyle(LumenPalette.muted)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("layoutPick-" + model.providerId + "-" + model.id)
-        }
-        .overlay {
-            if shown.isEmpty { ContentUnavailableView.search(text: query) }
-        }
-        .scrollContentBackground(.hidden)
-        .background(LumenPalette.canvas)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
-        .navigationTitle("Add a model")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

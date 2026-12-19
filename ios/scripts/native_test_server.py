@@ -375,7 +375,9 @@ def verify_roundtrip(shard='all'):
         with urllib.request.urlopen(urllib.request.Request(chats_url + auto_chat['name'].rsplit('/', 1)[-1] + '/messages/' + auto_ids[-1],
                                                            headers={'Authorization': 'Bearer owner'}), timeout=15) as response:
             auto_reply = json.load(response)['fields']
-        assert auto_reply['model']['stringValue'] == 'fixture-model', 'Auto reply lost its model'
+        # Auto picks by measured speed, so either of the fixture's models may answer; the reply must name one.
+        assert auto_reply.get('model', {}).get('stringValue') in ('fixture-model', 'meta-llama/llama-4-scout-17b-16e-instruct'), \
+            'Auto reply lost its model: ' + repr(auto_reply.get('model'))
         assert auto_reply['route']['stringValue'], 'Auto reply lost its reason'
         checks['autoRouteRecorded'] = True
         # Memory: the request carried the saved memory and About you, and the reply's hidden line became a memory

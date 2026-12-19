@@ -408,9 +408,11 @@ public struct HistoryLoadTicket: Sendable {
 
     /// Returns a task only after the accepted turn and outbox are durable. The caller can then clear its draft.
     /// Sends a message. With Auto, `route` says why `selectedModel` was chosen and `fallbacks` are tried in order
-    /// when the chosen provider fails before replying (a rate limit, an outage, a retired model).
+    /// when the chosen provider fails before replying (a rate limit, an outage, a retired model). With a layout,
+    /// `order` says how to move along its models instead.
     @discardableResult public func submit(prompt: String, attachmentIDs: [String] = [], apiKey: String,
-                                          fallbacks: [ReplyAttempt] = [], route: String? = nil, pace: ReplyPace = .normal) -> Task<Void, Never>? {
+                                          fallbacks: [ReplyAttempt] = [], route: String? = nil, pace: ReplyPace = .normal,
+                                          order: ReplyOrder? = nil) -> Task<Void, Never>? {
         guard !isStreaming else { return nil }
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachmentIDs.isEmpty else { return nil }
@@ -462,7 +464,7 @@ public struct HistoryLoadTicket: Sendable {
             return nil
         }
         errorMessage = nil
-        return startReply(model: model, apiKey: apiKey, replyID: reply.id, context: context, fallbacks: fallbacks, pace: pace)
+        return startReply(model: model, apiKey: apiKey, replyID: reply.id, context: context, fallbacks: fallbacks, pace: pace, order: order)
     }
 
     /// The user's custom instructions, the project's instructions and the memory section, in the web's order.
@@ -549,7 +551,7 @@ public struct HistoryLoadTicket: Sendable {
     }
 
     private func startReply(model: AIModel, apiKey: String, replyID: String, context: ReplyContext,
-                            fallbacks: [ReplyAttempt] = [], pace: ReplyPace = .normal) -> Task<Void, Never> {
+                            fallbacks: [ReplyAttempt] = [], pace: ReplyPace = .normal, order: ReplyOrder? = nil) -> Task<Void, Never> {
         let chatID = currentConversation.id
         let account = accountID
         contextOmittedMessageCount = context.omittedMessages
@@ -560,7 +562,7 @@ public struct HistoryLoadTicket: Sendable {
         let attempts = [ReplyAttempt(model: model, apiKey: apiKey)] + fallbacks
         streamingTask = Task { [weak self] in
             guard let self else { return }
-            let outcome = await race(attempts, messages: context.messages, replyID: replyID, pace: pace,
+            let outcome = await race(attempts, messages: context.messages, replyID: replyID, pace: pace, order: order,
                                      ticket: ticket, chatID: chatID, account: account)
             guard let outcome, owns(ticket, chatID: chatID, account: account),
                   let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
@@ -613,8 +615,10 @@ public struct HistoryLoadTicket: Sendable {
     /// - a model that hasn't started by the time it usually would gets a free backup from another provider raced
     ///   against it, and whichever starts first answers while the other is cancelled;
     /// - a model that doesn't start within its limit (set from how fast it usually is) counts as failed.
-    /// Without backups the chosen model just gets a generous limit. Nil when the reply was stopped or replaced.
-    private func race(_ attempts: [ReplyAttempt], messages: [ChatMessage], replyID: String, pace: ReplyPace,
+    /// Without backups the chosen model just gets a generous limit. With a layout's `order`, its models go in its
+    /// order: each one that hasn't started after the layout's wait gets the next one raced against it, and a
+    /// failure moves on only if the layout says so. Nil when the reply was stopped or replaced.
+    private func race(_ attempts: [ReplyAttempt], messages: [ChatMessage], replyID: String, pace: ReplyPace, order: ReplyOrder? = nil,
                       ticket: UUID, chatID: String, account: String) async -> RaceOutcome? {
         let clock = ContinuousClock()
         let start = clock.now
@@ -641,7 +645,7 @@ public struct HistoryLoadTicket: Sendable {
         var slowestGap = Duration.zero
         var firstWordAt: Duration?
         let reply = Diagnostics.hash(replyID)
-        Diagnostics.log(.reply, "start", ["reply": reply, "auto": auto, "pace": "\(pace)", "first": attempts[0].model.key,
+        Diagnostics.log(.reply, "start", ["reply": reply, "auto": auto, "layout": order != nil, "pace": "\(pace)", "first": attempts[0].model.key,
                                          "backups": attempts.dropFirst().map(\.model.key), "messages": messages.count])
 
         func seconds(_ duration: Duration) -> Double {
@@ -649,6 +653,8 @@ public struct HistoryLoadTicket: Sendable {
         }
         func firstWordLimit(_ model: AIModel) -> Duration {
             guard auto else { return timings.manualFirstWord }
+            // A layout's slow model keeps its chance to answer while the next one races it.
+            if order != nil { return model.reasonsBeforeAnswering ? timings.heavyFirstWord : timings.normalFirstWord }
             let base = pace == .quick ? timings.quickFirstWord : pace == .heavy ? timings.heavyFirstWord : timings.normalFirstWord
             var limit = base
             if let measured = snapshot.measured(model) { limit = min(base, max(timings.shortestFirstWord, .milliseconds(Int((measured * 3 + 2) * 1000)))) }
@@ -656,6 +662,7 @@ public struct HistoryLoadTicket: Sendable {
             return limit
         }
         func hedgeDelay(_ model: AIModel) -> Duration {
+            if let order { return order.moveOnAfter }
             let cap = pace == .quick ? timings.quickHedge : pace == .heavy ? timings.heavyHedge : timings.normalHedge
             let expected = snapshot.expectedFirstToken(model) + (model.reasonsBeforeAnswering ? 4 : 0)
             return min(cap, max(timings.shortestHedge, .milliseconds(Int((expected * 2.5 + 0.5) * 1000))))
@@ -707,7 +714,8 @@ public struct HistoryLoadTicket: Sendable {
         func failureMessage() -> String {
             guard let first = failures.first else { return ProviderRequestError.emptyResponse.localizedDescription }
             if failures.count == 1 { return first.error.localizedDescription }
-            return "None of the \(failures.count) models Auto tried could answer. \(first.model.name): \(first.error.localizedDescription)"
+            let who = order.map { "in \($0.name)" } ?? "Auto tried"
+            return "None of the \(failures.count) models \(who) could answer. \(first.model.name): \(first.error.localizedDescription)"
         }
         func failBeforeAnswer(_ id: Int, _ error: Error) {
             guard let run = running.removeValue(forKey: id) else { return }
@@ -723,13 +731,16 @@ public struct HistoryLoadTicket: Sendable {
                 running[other] = nil
             }
             guard running.isEmpty else { return }
-            guard auto, clock.now - start < timings.noAnswerBudget, launchNext() else { outcome = .failure(failureMessage()); return }
+            guard auto, order?.moveOnFailure ?? true, clock.now - start < timings.noAnswerBudget, launchNext() else {
+                outcome = .failure(failureMessage()); return
+            }
         }
         func markSwitched(to model: AIModel, slowStart: Bool) {
             guard let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
             currentConversation.messages[i].modelID = model.id
             if model != attempts[0].model {
-                currentConversation.messages[i].route = slowStart && failures.isEmpty ? "the first choice was slow to start" : "the first choice was unavailable"
+                let why = slowStart && failures.isEmpty ? "the first choice was slow to start" : "the first choice was unavailable"
+                currentConversation.messages[i].route = order.map { $0.name + ": " + why } ?? why
             }
         }
 
@@ -792,7 +803,7 @@ public struct HistoryLoadTicket: Sendable {
             case .failed(let id, let error):
                 if id == winner {
                     // Thinking but no answer yet: another model can still give one from the start.
-                    if auto && currentConversation.messages[i].content.isEmpty && ReplyFailure.classify(error) != .cancelled {
+                    if auto && (order?.moveOnFailure ?? true) && currentConversation.messages[i].content.isEmpty && ReplyFailure.classify(error) != .cancelled {
                         winner = nil
                         currentConversation.messages[i].thinking = nil
                         failBeforeAnswer(id, error)
@@ -807,7 +818,15 @@ public struct HistoryLoadTicket: Sendable {
                         run.task.cancel()
                         failBeforeAnswer(id, ProviderRequestError.noAnswer(run.attempt.model.provider?.name ?? run.attempt.model.providerId))
                     }
-                    if outcome == nil, !hedged, running.count == 1, let (id, run) = running.first, let at = run.hedgeAt, now >= at {
+                    if outcome == nil, order != nil {
+                        // A layout: when the newest model hasn't started after the wait, the next one joins in.
+                        var newest: (id: Int, run: RunningAttempt)?
+                        for (id, run) in running where newest == nil || run.started > newest!.run.started { newest = (id, run) }
+                        if let newest, let at = newest.run.hedgeAt, now >= at {
+                            running[newest.id]?.hedgeAt = nil
+                            if launchNext() { hedged = true }
+                        }
+                    } else if outcome == nil, !hedged, running.count == 1, let (id, run) = running.first, let at = run.hedgeAt, now >= at {
                         running[id]?.hedgeAt = nil
                         launchHedge()
                     }

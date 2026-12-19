@@ -32,13 +32,27 @@ struct ChatView: View {
     /// Keep the sent question at the top while the screen settles (the keyboard going away, the room under it being
     /// laid out), until you scroll yourself. A fixed time limit missed slower devices.
     @State private var pinHolds = false
-    @ScaledMetric(relativeTo: .body) private var sendSize: CGFloat = 34
+    @ScaledMetric(relativeTo: .body) private var sendSize: CGFloat = 36
+    /// The composer's round buttons grow with the text, up to a point: at the largest sizes their symbols still
+    /// grow, but the bar keeps room for the conversation above it.
+    private var buttonSize: CGFloat { min(sendSize, 50) }
     @State private var sends = 0
     @State private var memoryNoticeVisible = false
     @AppStorage("lumen.autoModel") private var autoModel = false
+    @AppStorage("lumen.activeLayout") private var activeLayout = ""
+    @AppStorage("lumen.layoutsJSON") private var layoutsText = ""
     // Kept up to date by ProviderConnections: working this out on every redraw stuttered with hundreds of models.
     private var connectedModels: [AIModel] { connections.usableModels }
-    private var hasModel: Bool { autoModel ? !connectedModels.isEmpty : connections.key(for: engine.selectedModel) != nil }
+    /// The layout answering, when one is chosen instead of Auto or a single model.
+    private var layout: ModelLayout? {
+        guard !autoModel, !activeLayout.isEmpty else { return nil }
+        return ModelLayouts.decode(layoutsText).first { $0.id == activeLayout }
+    }
+    private var hasModel: Bool {
+        if autoModel { return !connectedModels.isEmpty }
+        if let layout { return !layout.available(in: connectedModels).isEmpty }
+        return connections.key(for: engine.selectedModel) != nil
+    }
     @State private var stops = 0
     @State private var editingMessage: ChatMessage?
     @State private var previewAttachment: ChatAttachment?
@@ -388,22 +402,27 @@ struct ChatView: View {
     }
 
     private var composerBar: some View {
-        // One Liquid Glass control: + for photos and files, the message, and Send (Stop while a reply is written).
+        // A solid surface, not glass: the message on top, and under it + for photos and files, what answers
+        // (Auto, a layout or a model), the microphone, and Send (Stop while a reply is written).
         ComposerAttachments(composer: composer, engine: engine, importing: $attachmentImporting) {
             TextField(dictation.state == .listening ? "Listening…" : "Message Lumen", text: Binding(get: { composerAligned ? composer.draft : "" }, set: { if composerAligned { composer.draft = $0 } }), axis: .vertical)
                 .disabled(!composerAligned)
-                // At accessibility text sizes a few lines already fill the screen: the bar stops growing
-                // at three and scrolls inside, so the conversation stays visible.
-                .lineLimit(typeSize.isAccessibilitySize ? 1...3 : 1...8)
+                // At accessibility text sizes a couple of lines already fill the screen: the bar stops growing
+                // at two and scrolls inside, so the conversation stays visible above the tools row.
+                .lineLimit(typeSize.isAccessibilitySize ? 1...2 : 1...8)
                 .font(.body)
                 .focused(focused)
                 .onChange(of: focused.wrappedValue) { _, isFocused in if isFocused { warmConnections() } }
-                .padding(.vertical, 11)
+                .padding(.horizontal, 10)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
                 .accessibilityLabel("Message Lumen")
                 .accessibilityIdentifier("messageComposer")
                 .frame(minHeight: 44)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .layoutPriority(1)
+        } controls: {
+            modelChip
+            Spacer(minLength: 0)
             // As in the AI apps people know: the microphone while the message is empty (or you're talking),
             // and Send once there's something to send. This also keeps the message wide at large text sizes.
             if !engine.isStreaming && (composer.draft.isEmpty || dictation.isActive) { microphone }
@@ -415,7 +434,7 @@ struct ChatView: View {
                     Image(systemName: "stop.fill")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(LumenPalette.canvas)
-                        .frame(width: sendSize, height: sendSize)
+                        .frame(width: buttonSize, height: buttonSize)
                         .background(LumenPalette.ink, in: Circle())
                         .frame(minWidth: 44, minHeight: 44)
                 }
@@ -427,7 +446,7 @@ struct ChatView: View {
                     Image(systemName: "arrow.up")
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(canSend ? LumenPalette.accentOnFill : LumenPalette.muted)
-                        .frame(width: sendSize, height: sendSize)
+                        .frame(width: buttonSize, height: buttonSize)
                         // Lumen's colour, kept for the one button a chat is for.
                         .background(canSend ? LumenPalette.accent : LumenPalette.elevated, in: Circle())
                         .frame(minWidth: 44, minHeight: 44)
@@ -441,8 +460,51 @@ struct ChatView: View {
             }
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26, style: .continuous))
+        .padding(.bottom, 4)
+        .background { ComposerSurface() }
+    }
+
+    /// What answers your messages, beside the +: tap for the model tray.
+    private var modelChip: some View {
+        let layout = self.layout
+        let model = autoModel || layout != nil ? nil : engine.selectedModel
+        let title = autoModel ? "Auto" : layout?.name ?? model?.name ?? "Choose a model"
+        return Button(action: chooseModel) {
+            HStack(spacing: 7) {
+                if let model {
+                    ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 22)
+                } else {
+                    Image(systemName: autoModel ? "sparkles" : layout != nil ? "square.3.layers.3d" : "cpu")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(LumenPalette.ink)
+                }
+                // At accessibility sizes the name can't fit beside the other tools: the mark alone, with the name
+                // in the Large Content Viewer and read by VoiceOver.
+                if !typeSize.isAccessibilitySize {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(LumenPalette.ink)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(LumenPalette.muted)
+            }
+            .padding(.leading, model == nil ? 12 : 7)
+            .padding(.trailing, 12)
+            .frame(minHeight: 36)
+            .background(LumenPalette.control, in: Capsule())
+            .overlay(Capsule().strokeBorder(LumenPalette.controlStroke, lineWidth: 0.5))
+            .frame(minHeight: 44)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .layoutPriority(-1)
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: autoModel ? "sparkles" : "cpu") }
+        .accessibilityLabel("Model: " + (autoModel ? "Auto" : layout.map { $0.name + " layout" } ?? model?.name ?? "Not selected"))
+        .accessibilityHint("Choose Auto, a layout or a model")
+        .accessibilityIdentifier("chooseModel")
     }
 
     /// Tap to talk instead of typing; tap again to stop. The words appear in the message as you speak.
@@ -455,8 +517,9 @@ struct ChatView: View {
                 .font(.body.weight(listening ? .semibold : .regular))
                 .foregroundStyle(listening ? LumenPalette.canvas : LumenPalette.muted)
                 .symbolEffect(.variableColor.iterative, options: .repeating, isActive: listening && !reduceMotion)
-                .frame(width: sendSize, height: sendSize)
-                .background(listening ? LumenPalette.ink : .clear, in: Circle())
+                .frame(width: buttonSize, height: buttonSize)
+                .background(listening ? LumenPalette.ink : LumenPalette.control, in: Circle())
+                .overlay(Circle().strokeBorder(listening ? .clear : LumenPalette.controlStroke, lineWidth: 0.5))
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -500,7 +563,9 @@ struct ChatView: View {
     /// While you type, open the connections the reply will likely use: Auto's first choice and first backup, or
     /// the model you chose. The reply then starts without that setup.
     private func warmConnections() {
-        if autoModel {
+        if let layout {
+            engine.warm(Array(layout.available(in: connectedModels).prefix(2)))
+        } else if autoModel {
             let draft = composer.draft.isEmpty ? "hi" : composer.draft
             guard let plan = AutoRouter.plan(text: draft, hasImage: false, conversationCharacters: 0, models: connectedModels,
                                              health: engine.health?.snapshot() ?? .empty) else { return }
@@ -514,7 +579,22 @@ struct ChatView: View {
         dictation.stop()
         notifier.askOnce()
         guard composerAligned, composer.save() else { return }
-        if autoModel {
+        if let layout {
+            // A layout: its models in its order, each one the next one's fallback.
+            let hasImage = composer.attachmentIDs.contains { (try? engine.attachment(id: $0))?.kind == .image }
+            let attempts = layout.available(in: connectedModels, needsImages: hasImage)
+                .compactMap { model in connections.key(for: model).map { ReplyAttempt(model: model, apiKey: $0) } }
+            guard let first = attempts.first else {
+                engine.errorMessage = hasImage ? "None of the models in \(layout.name) can read photos. Add one that can, or choose another."
+                                               : "None of the models in \(layout.name) are connected now."
+                return
+            }
+            Diagnostics.log(.reply, "layout_plan", ["models": attempts.map(\.model.key), "wait": layout.moveOnAfter,
+                                                    "moveOnFailure": layout.moveOnFailure, "image": hasImage])
+            engine.selectModel(first.model)
+            guard engine.submit(prompt: composer.draft, attachmentIDs: composer.attachmentIDs, apiKey: first.apiKey,
+                                fallbacks: Array(attempts.dropFirst()), route: layout.name, order: layout.order) != nil else { return }
+        } else if autoModel {
             // Auto: the best connected model for this message, with the next ones as fallbacks, as on the web.
             let hasImage = composer.attachmentIDs.contains { (try? engine.attachment(id: $0))?.kind == .image }
             let size = engine.currentConversation.messages.reduce(0) { $0 + $1.content.count }
@@ -546,5 +626,22 @@ struct ChatView: View {
         // As in the AI apps people know: once sent, the keyboard goes away and the reply gets the whole screen.
         focused.wrappedValue = false
         composer.discardDraft()
+    }
+}
+
+/// The composer's surface: solid, with a hairline edge, a faint light along the top and a soft shadow, so it sits
+/// above the conversation without the glass's blur of whatever scrolls beneath.
+private struct ComposerSurface: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        shape
+            .fill(LinearGradient(colors: [LumenPalette.composerTop, LumenPalette.composerBottom], startPoint: .top, endPoint: .bottom))
+            .overlay(shape.strokeBorder(LumenPalette.composerStroke, lineWidth: 1))
+            .overlay(
+                shape.inset(by: 1).strokeBorder(
+                    LinearGradient(colors: [LumenPalette.composerHighlight, .clear], startPoint: .top, endPoint: .center), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.08), radius: 18, y: 8)
     }
 }

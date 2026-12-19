@@ -1,0 +1,678 @@
+import SwiftUI
+import LumenCore
+
+/// What answers your messages, chosen from the composer's model chip. The tray opens halfway with everything most
+/// messages need: Auto and your layouts as cards, then your models (the one in use, favourites, recent). Pull it
+/// up for every model, by provider; search at its foot turns the list into one list of matches.
+struct ModelTray: View {
+    @Bindable var engine: ChatEngine
+    @Bindable var connections: ProviderConnections
+    @Bindable var sync: CloudChatSync
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 156
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 88
+    @State private var query = ""
+    /// One filter at a time, from the menu at the top left.
+    @State private var filter: ModelFilter?
+    @State private var details: ModelDetailsTarget?
+    /// Providers opened or closed by hand, against their default (see `isOpen`).
+    @State private var toggled: Set<String> = []
+    @State private var detent: PresentationDetent = .medium
+    @State private var connecting = false
+    @State private var editing: LayoutEditTarget?
+    @State private var pendingDeletion: ModelLayout?
+    @AppStorage("lumen.autoModel") private var autoModel = false
+    @AppStorage("lumen.activeLayout") private var activeLayout = ""
+    @AppStorage("lumen.layoutsJSON") private var layoutsText = ""
+    /// Favourite models, one "provider:model" per line.
+    @AppStorage("lumen.favouriteModels") private var favouritesText = ""
+    /// The models you picked most recently, newest first, one "provider:model" per line.
+    @AppStorage("lumen.recentModels") private var recentText = ""
+
+    private var favourites: Set<String> { Set(favouritesText.split(separator: "\n").map(String.init)) }
+    private var recentKeys: [String] { recentText.split(separator: "\n").map(String.init) }
+    private var layouts: [ModelLayout] { ModelLayouts.decode(layoutsText) }
+    private var health: ModelHealthSnapshot { engine.health?.snapshot() ?? .empty }
+    private var searching: Bool { !query.isEmpty }
+    private var narrowing: Bool { searching || filter != nil }
+    /// The layout in use, if it still exists.
+    private var currentLayout: ModelLayout? { autoModel ? nil : layouts.first { $0.id == activeLayout } }
+    private var modelInUse: AIModel? { autoModel || currentLayout != nil ? nil : engine.selectedModel }
+
+    var body: some View {
+        let health = self.health, favourites = self.favourites
+        let all = connections.models
+        let shown = all.filter { matches($0, health, favourites) }
+        let available = ModelFilter.allCases.filter { option in all.contains { option.includes($0, health: health, favourites: favourites) } }
+        let yours = searching ? [] : yourModels(shown, favourites: favourites)
+        NavigationStack {
+            List {
+                if sync.isLoadingKeys || !connections.loading.isEmpty {
+                    HStack(spacing: 10) { ProgressView(); Text("Loading your models…").foregroundStyle(LumenPalette.muted) }
+                }
+                if !searching && !all.isEmpty {
+                    Section { modes(count: all.count, connected: all) }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                if !yours.isEmpty {
+                    Section {
+                        ForEach(yours, id: \.key) { model in row(model, showProvider: true, health: health, favourites: favourites, place: "your") }
+                    } header: { header("Your models") }
+                }
+                if searching {
+                    if !shown.isEmpty {
+                        Section {
+                            ForEach(shown, id: \.key) { model in row(model, showProvider: true, health: health, favourites: favourites) }
+                        } header: { header(shown.count == 1 ? "1 model" : "\(shown.count) models") }
+                    }
+                } else if !shown.isEmpty {
+                    Section {} header: {
+                        HStack {
+                            header("All models")
+                            Spacer()
+                            Text(providerCount(shown))
+                                .font(.footnote)
+                                .foregroundStyle(LumenPalette.muted)
+                                .textCase(nil)
+                        }
+                    }
+                    providerSections(shown: shown, total: all.count, health: health, favourites: favourites)
+                }
+                emptyStates(shown: shown, all: all)
+            }
+            .listSectionSpacing(12)
+            .scrollContentBackground(.hidden)
+            .background(LumenPalette.canvas)
+            .searchable(text: $query, prompt: all.isEmpty ? "Search" : "Search \(all.count) models")
+            .navigationTitle("Models")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if available.count > 1 { ToolbarItem(placement: .topBarLeading) { filterMenu(available) } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Connect a provider", systemImage: "plus") { connecting = true }
+                        .accessibilityIdentifier("modelsConnectProvider")
+                }
+                // Search at the tray's foot, where the thumb is.
+                DefaultToolbarItem(kind: .search, placement: .bottomBar)
+            }
+            .navigationDestination(isPresented: $connecting) { ProvidersView(connections: connections, sync: sync) }
+            .navigationDestination(item: $editing) { target in
+                LayoutEditor(target: target, models: all, save: save, delete: { pendingDeletion = $0 })
+            }
+            .sensoryFeedback(.selection, trigger: filter)
+            .sheet(item: $details) { target in
+                ModelDetailsSheet(model: target.model, health: health, favourite: favourites.contains(target.model.key),
+                                  toggleFavourite: { toggleFavourite(target.model) }, use: {
+                    details = nil
+                    choose(target.model)
+                })
+            }
+            .alert("Delete layout?", isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } })) {
+                Button("Delete", role: .destructive) {
+                    if let layout = pendingDeletion { delete(layout) }
+                    pendingDeletion = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDeletion = nil }
+            } message: { Text("Its models stay connected; only this order is removed.") }
+        }
+        // Half height first: Auto, your layouts and your models fit without scrolling. Pull up for every model.
+        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .onChange(of: query) { _, text in
+            if !text.isEmpty && detent != .large { withAnimation(reduceMotion ? nil : .snappy) { detent = .large } }
+        }
+        // A layout needs the room: its list, the wait, and the keyboard for its name.
+        .onChange(of: editing) { _, target in
+            if target != nil && detent != .large { withAnimation(reduceMotion ? nil : .snappy) { detent = .large } }
+        }
+    }
+
+    // MARK: Auto and layouts
+
+    /// Ways to answer, as cards in one row: Auto, each layout, then a new one.
+    private func modes(count: Int, connected: [AIModel]) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                autoCard(count: count)
+                ForEach(layouts) { layout in layoutCard(layout, connected: connected) }
+                newLayoutCard
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    private func card<Content: View>(selected: Bool, dashed: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(12)
+            .frame(width: cardWidth, alignment: .topLeading)
+            .frame(minHeight: cardHeight, alignment: .topLeading)
+            .background(selected ? LumenPalette.selection : LumenPalette.elevated, in: .rect(cornerRadius: LumenRadius.card, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: LumenRadius.card, style: .continuous)
+                    .strokeBorder(selected ? LumenPalette.ink.opacity(0.35) : LumenPalette.stroke,
+                                  style: StrokeStyle(lineWidth: selected ? 1.5 : 1, dash: dashed ? [5, 4] : []))
+            }
+            .contentShape(.rect(cornerRadius: LumenRadius.card, style: .continuous))
+    }
+
+    private func cardTitle(_ title: String, symbol: String, selected: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(.headline, design: .rounded))
+                .lineLimit(1)
+            Spacer(minLength: 2)
+            if selected {
+                Image(systemName: "checkmark")
+                    .font(.footnote.weight(.bold))
+                    .accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(LumenPalette.ink)
+    }
+
+    private func autoCard(count: Int) -> some View {
+        Button {
+            autoModel = true
+            activeLayout = ""
+            dismiss()
+        } label: {
+            card(selected: autoModel) {
+                VStack(alignment: .leading, spacing: 6) {
+                    cardTitle("Auto", symbol: "sparkles", selected: autoModel)
+                    Text("Picks from all \(count), each message")
+                        .font(.footnote)
+                        .foregroundStyle(LumenPalette.muted)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .buttonStyle(LumenPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Auto")
+        .accessibilityValue("Picks the best of your \(count) models for each message")
+        .accessibilityAddTraits(autoModel ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("model-auto")
+    }
+
+    private func layoutCard(_ layout: ModelLayout, connected: [AIModel]) -> some View {
+        let models = layout.available(in: connected)
+        let selected = currentLayout?.id == layout.id
+        return Button { choose(layout, models: models) } label: {
+            card(selected: selected) {
+                VStack(alignment: .leading, spacing: 8) {
+                    cardTitle(layout.name, symbol: "square.3.layers.3d", selected: selected)
+                    if models.isEmpty {
+                        Text("None of its models are connected")
+                            .font(.footnote)
+                            .foregroundStyle(LumenPalette.muted)
+                            .lineLimit(2)
+                    } else {
+                        // The order it tries them in, as the providers' marks.
+                        HStack(spacing: 3) {
+                            ForEach(Array(models.prefix(3).enumerated()), id: \.offset) { index, model in
+                                if index > 0 {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .foregroundStyle(LumenPalette.muted)
+                                }
+                                ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 20)
+                            }
+                            Text(models.count == 1 ? "1 model" : "\(models.count) models")
+                                .font(.caption)
+                                .foregroundStyle(LumenPalette.muted)
+                                .padding(.leading, 4)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+        }
+        .buttonStyle(LumenPressStyle())
+        .disabled(models.isEmpty)
+        .contextMenu {
+            Button("Edit layout", systemImage: "pencil") { editing = LayoutEditTarget(layout: layout, isNew: false) }
+            Button("Delete layout", systemImage: "trash", role: .destructive) { pendingDeletion = layout }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(layout.name + " layout")
+        .accessibilityValue(models.isEmpty ? "None of its models are connected" : models.map(\.name).joined(separator: ", then "))
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(named: "Edit layout") { editing = LayoutEditTarget(layout: layout, isNew: false) }
+        .accessibilityIdentifier("layout-" + layout.id)
+    }
+
+    private var newLayoutCard: some View {
+        Button {
+            editing = LayoutEditTarget(layout: ModelLayout(name: "", models: modelInUse.map { [$0.key] } ?? []), isNew: true)
+        } label: {
+            card(selected: false, dashed: true) {
+                VStack(alignment: .leading, spacing: 6) {
+                    cardTitle("New layout", symbol: "plus", selected: false)
+                    Text("Your models in order, with fallbacks")
+                        .font(.footnote)
+                        .foregroundStyle(LumenPalette.muted)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .buttonStyle(LumenPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("New layout")
+        .accessibilityHint("Choose models to try in order, each one a fallback for the one before.")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("newLayout")
+    }
+
+    // MARK: Choosing
+
+    private func choose(_ model: AIModel) {
+        autoModel = false
+        activeLayout = ""
+        engine.selectModel(model)
+        let recent = [model.key] + recentKeys.filter { $0 != model.key }
+        recentText = recent.prefix(6).joined(separator: "\n")
+        dismiss()
+    }
+
+    private func choose(_ layout: ModelLayout, models: [AIModel]) {
+        autoModel = false
+        activeLayout = layout.id
+        if let first = models.first { engine.selectModel(first) }
+        dismiss()
+    }
+
+    private func save(_ layout: ModelLayout) {
+        var next = layouts
+        if let index = next.firstIndex(where: { $0.id == layout.id }) { next[index] = layout } else { next.append(layout) }
+        layoutsText = ModelLayouts.encode(next)
+    }
+
+    private func delete(_ layout: ModelLayout) {
+        layoutsText = ModelLayouts.encode(layouts.filter { $0.id != layout.id })
+        if activeLayout == layout.id { activeLayout = "" }
+        if editing?.id == layout.id { editing = nil }
+    }
+
+    private func toggleFavourite(_ model: AIModel) {
+        var next = favourites
+        if next.contains(model.key) { next.remove(model.key) } else { next.insert(model.key) }
+        favouritesText = next.sorted().joined(separator: "\n")
+    }
+
+    // MARK: Lists
+
+    /// Up to four: the model in use, then favourites (most recently used first), then recent ones. Never twice.
+    private func yourModels(_ pool: [AIModel], favourites: Set<String>) -> [AIModel] {
+        var keys: [String] = []
+        if let model = modelInUse { keys.append(model.key) }
+        keys += recentKeys.filter { favourites.contains($0) }
+        keys += favourites.sorted()
+        keys += recentKeys
+        var seen = Set<String>()
+        var out: [AIModel] = []
+        for key in keys where seen.insert(key).inserted {
+            if let model = pool.first(where: { $0.key == key }) { out.append(model) }
+            if out.count == 4 { break }
+        }
+        return out
+    }
+
+    private func providerCount(_ models: [AIModel]) -> String {
+        let providers = Set(models.map(\.providerId)).count
+        return "\(models.count) · \(providers) \(providers == 1 ? "provider" : "providers")"
+    }
+
+    private func matches(_ model: AIModel, _ health: ModelHealthSnapshot, _ favourites: Set<String>) -> Bool {
+        let text = query.isEmpty || model.name.localizedCaseInsensitiveContains(query) || model.id.localizedCaseInsensitiveContains(query)
+            || (model.provider?.name.localizedCaseInsensitiveContains(query) ?? false)
+        return text && (filter?.includes(model, health: health, favourites: favourites) ?? true)
+    }
+
+    /// Open by default while filtering, when the whole list is short, or for the provider in use.
+    private func isOpen(_ provider: AIProviderID, total: Int) -> Bool {
+        let standard = narrowing || total <= 40 || engine.selectedModel?.providerId == provider.rawValue
+        return standard != toggled.contains(provider.rawValue)
+    }
+
+    private func toggle(_ provider: AIProviderID) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) {
+            if toggled.contains(provider.rawValue) { toggled.remove(provider.rawValue) } else { toggled.insert(provider.rawValue) }
+        }
+    }
+
+    @ViewBuilder private func providerSections(shown: [AIModel], total: Int, health: ModelHealthSnapshot, favourites: Set<String>) -> some View {
+        ForEach(AIProviderID.allCases) { provider in
+            let models = shown.filter { $0.providerId == provider.rawValue }
+            if !models.isEmpty {
+                let open = isOpen(provider, total: total)
+                Section {
+                    if open {
+                        ForEach(models, id: \.key) { model in row(model, showProvider: false, health: health, favourites: favourites) }
+                    }
+                } header: {
+                    providerHeader(provider, count: models.count, open: open)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func emptyStates(shown: [AIModel], all: [AIModel]) -> some View {
+        if narrowing && shown.isEmpty && !all.isEmpty {
+            ContentUnavailableView {
+                Label("No models match", systemImage: "line.3.horizontal.decrease")
+            } description: {
+                Text(filter == nil ? "Try another name." : "Show all models or try another name.")
+            } actions: {
+                if filter != nil { Button("Show all models") { withAnimation { filter = nil } } }
+            }
+            .listRowBackground(Color.clear)
+        }
+        if all.isEmpty && connections.loading.isEmpty && !sync.isLoadingKeys {
+            Section {
+                Text("Connect a provider with the + above to choose from the models your API key offers.")
+                    .foregroundStyle(LumenPalette.muted)
+                if let error = sync.keyErrorMessage { Text(error).font(.footnote).foregroundStyle(.red) }
+                if connections.accountID != "device" {
+                    Button("Load account providers") { Task { await sync.refreshKeys() } }
+                }
+                ForEach(connections.errors.keys.sorted(), id: \.self) { id in
+                    if let error = connections.errors[id] { Text(error).font(.footnote).foregroundStyle(.red) }
+                }
+            }
+        }
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .font(LumenType.section)
+            .foregroundStyle(LumenPalette.muted)
+            .textCase(nil)
+    }
+
+    /// What to show, as one menu at the top left: the list stays a list, with no row of chips above it.
+    private func filterMenu(_ available: [ModelFilter]) -> some View {
+        Menu {
+            Picker("Show", selection: $filter.animation(reduceMotion ? nil : .snappy(duration: 0.25))) {
+                Label("All models", systemImage: "square.grid.2x2").tag(ModelFilter?.none)
+                ForEach(available) { option in
+                    Label(option.title, systemImage: option.symbol).tag(Optional(option))
+                }
+            }
+        } label: {
+            Label(filter?.title ?? "Filter", systemImage: filter == nil ? "line.3.horizontal.decrease" : filter!.symbol)
+        }
+        .accessibilityLabel("Show")
+        .accessibilityValue(filter?.title ?? "All models")
+        .accessibilityIdentifier("modelFilter")
+    }
+
+    private func providerHeader(_ provider: AIProviderID, count: Int, open: Bool) -> some View {
+        Button { toggle(provider) } label: {
+            HStack(spacing: 10) {
+                ProviderMark(id: provider.rawValue, name: provider.name)
+                Text(provider.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(LumenPalette.ink)
+                if provider.freeTier {
+                    Text("Free")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(LumenPalette.muted)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(LumenPalette.elevated, in: .capsule)
+                }
+                Spacer(minLength: 4)
+                Text(count, format: .number)
+                    .font(.footnote.weight(.medium).monospacedDigit())
+                    .foregroundStyle(LumenPalette.muted)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(LumenPalette.muted)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .textCase(nil)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(provider.name)\(provider.freeTier ? ", free" : ""), \(count) \(count == 1 ? "model" : "models")")
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
+        .accessibilityAddTraits([.isHeader, .isButton])
+        .accessibilityIdentifier("modelProvider-" + provider.rawValue)
+    }
+
+    /// `place` names a shortcut list (Your models) a model also appears in, so each row keeps its own identifier.
+    private func row(_ model: AIModel, showProvider: Bool, health: ModelHealthSnapshot, favourites: Set<String>, place: String? = nil) -> some View {
+        let selected = modelInUse?.id == model.id && modelInUse?.providerId == model.providerId
+        let starred = favourites.contains(model.key)
+        let measured = health.measured(model)
+        let fast = ModelFilter.fast.includes(model, health: health, favourites: favourites)
+        return Button { choose(model) } label: {
+            HStack(spacing: 12) {
+                if showProvider, let provider = model.provider {
+                    ProviderMark(id: provider.rawValue, name: provider.name, size: 30)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(model.name)
+                            .font(selected ? .body.weight(.semibold) : .body)
+                            .foregroundStyle(LumenPalette.ink)
+                            .lineLimit(2)
+                        if starred {
+                            Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow).accessibilityHidden(true)
+                        }
+                    }
+                    ModelTraitsLine(model: model, fast: fast, provider: showProvider ? model.provider?.name : nil)
+                }
+                Spacer(minLength: 6)
+                if let measured {
+                    // How quickly it started answering on this iPhone, measured, not advertised.
+                    Text(measured < 10 ? String(format: "%.1f s", measured) : String(format: "%.0f s", measured))
+                        .font(.caption.weight(.medium).monospacedDigit())
+                        .foregroundStyle(LumenPalette.muted)
+                        .accessibilityLabel(String(format: "Starts answering in about %.1f seconds here", measured))
+                }
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(LumenPalette.ink)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(selected ? LumenPalette.selection : LumenPalette.surface)
+        .accessibilityIdentifier("model-" + (place.map { $0 + "-" } ?? "") + model.providerId + "-" + model.id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(starred ? "Favourite" : "")
+        .swipeActions(edge: .leading) {
+            Button(starred ? "Unfavourite" : "Favourite", systemImage: starred ? "star.slash" : "star") { toggleFavourite(model) }.tint(.yellow)
+        }
+        .contextMenu {
+            Button("Details", systemImage: "info.circle") { details = ModelDetailsTarget(model: model) }
+            Button(starred ? "Remove from favourites" : "Add to favourites", systemImage: starred ? "star.slash" : "star") { toggleFavourite(model) }
+        }
+        .accessibilityAction(named: starred ? "Remove from favourites" : "Add to favourites") { toggleFavourite(model) }
+    }
+}
+
+// MARK: - Layouts
+
+struct LayoutEditTarget: Identifiable, Hashable {
+    let layout: ModelLayout
+    let isNew: Bool
+    var id: String { layout.id }
+}
+
+/// A layout: a name, the models to try in order (drag to reorder), and when to move on to the next one.
+struct LayoutEditor: View {
+    let target: LayoutEditTarget
+    let models: [AIModel]
+    let save: (ModelLayout) -> Void
+    let delete: (ModelLayout) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: ModelLayout
+    @State private var adding = false
+    @FocusState private var naming: Bool
+
+    init(target: LayoutEditTarget, models: [AIModel], save: @escaping (ModelLayout) -> Void, delete: @escaping (ModelLayout) -> Void) {
+        self.target = target
+        self.models = models
+        self.save = save
+        self.delete = delete
+        _draft = State(initialValue: target.layout)
+    }
+
+    private var name: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var valid: Bool { !name.isEmpty && !draft.models.isEmpty }
+    private func model(_ key: String) -> AIModel? { models.first { $0.key == key } }
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Coding, Quick answers…", text: $draft.name)
+                    .font(.system(.headline, design: .rounded))
+                    .focused($naming)
+                    .submitLabel(.done)
+                    .accessibilityLabel("Name")
+                    .accessibilityIdentifier("layoutName")
+            } header: { Text("Name") }
+
+            Section {
+                ForEach(Array(draft.models.enumerated()), id: \.element) { index, key in
+                    HStack(spacing: 12) {
+                        Text("\(index + 1)")
+                            .font(.footnote.weight(.bold).monospacedDigit())
+                            .foregroundStyle(LumenPalette.ink)
+                            .frame(width: 24, height: 24)
+                            .background(LumenPalette.elevated, in: .circle)
+                            .accessibilityHidden(true)
+                        if let model = model(key) {
+                            ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(model.name).foregroundStyle(LumenPalette.ink).lineLimit(2)
+                                Text(model.provider?.name ?? model.providerId).font(.footnote).foregroundStyle(LumenPalette.muted)
+                            }
+                        } else {
+                            Text("A model that isn't connected now").foregroundStyle(LumenPalette.muted)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(index + 1). " + (model(key).map { "\($0.name), \($0.provider?.name ?? "")" } ?? "Not connected"))
+                    .accessibilityIdentifier("layoutStep-\(index)")
+                }
+                .onMove { draft.models.move(fromOffsets: $0, toOffset: $1) }
+                .onDelete { draft.models.remove(atOffsets: $0) }
+                if draft.models.count < ModelLayout.maxModels {
+                    Button { adding = true } label: {
+                        Label(draft.models.isEmpty ? "Add a model" : "Add a fallback", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("layoutAddModel")
+                }
+            } header: {
+                Text("Try in order")
+            } footer: {
+                Text(draft.models.count > 1 ? "The first answers. Drag to change the order." : "Add a fallback for when the first one is slow or fails.")
+            }
+
+            Section {
+                Picker("It hasn't started after", selection: $draft.moveOnAfter) {
+                    ForEach(ModelLayout.waits, id: \.self) { seconds in Text("\(seconds) seconds").tag(seconds) }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("layoutWait")
+                Toggle("It fails or hits a limit", isOn: $draft.moveOnFailure)
+                    .accessibilityIdentifier("layoutMoveOnFailure")
+            } header: {
+                Text("Move to the next one when")
+            } footer: {
+                Text("Each reply says which model answered, and why it moved on.")
+            }
+
+            if !target.isNew {
+                Section {
+                    Button("Delete layout", role: .destructive) { delete(draft) }
+                        .accessibilityIdentifier("deleteLayout")
+                }
+            }
+        }
+        // Reorder handles on the models, always: the order is the point of a layout.
+        .environment(\.editMode, .constant(.active))
+        .scrollContentBackground(.hidden)
+        .background(LumenPalette.canvas)
+        .navigationTitle(target.isNew ? "New layout" : (name.isEmpty ? "Layout" : name))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") {
+                    var layout = draft
+                    layout.name = name
+                    save(layout)
+                    dismiss()
+                }
+                .fontWeight(.semibold)
+                .disabled(!valid)
+                .accessibilityIdentifier("saveLayout")
+            }
+        }
+        .onAppear { if target.isNew && draft.name.isEmpty { naming = true } }
+        // A page inside the tray, not a second sheet over it.
+        .navigationDestination(isPresented: $adding) {
+            LayoutModelPicker(models: models.filter { !draft.models.contains($0.key) }) { model in
+                draft.models.append(model.key)
+                adding = false
+            }
+        }
+    }
+}
+
+/// One model to add to a layout, from every connected one.
+private struct LayoutModelPicker: View {
+    let models: [AIModel]
+    let pick: (AIModel) -> Void
+    @State private var query = ""
+
+    private var shown: [AIModel] {
+        query.isEmpty ? models : models.filter {
+            $0.name.localizedCaseInsensitiveContains(query) || ($0.provider?.name.localizedCaseInsensitiveContains(query) ?? false)
+        }
+    }
+
+    var body: some View {
+        List(shown, id: \.key) { model in
+            Button { pick(model) } label: {
+                HStack(spacing: 12) {
+                    ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.name).foregroundStyle(LumenPalette.ink).lineLimit(2)
+                        Text(model.provider?.name ?? model.providerId).font(.footnote).foregroundStyle(LumenPalette.muted)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("layoutPick-" + model.providerId + "-" + model.id)
+        }
+        .overlay {
+            if shown.isEmpty { ContentUnavailableView.search(text: query) }
+        }
+        .scrollContentBackground(.hidden)
+        .background(LumenPalette.canvas)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
+        .navigationTitle("Add a model")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

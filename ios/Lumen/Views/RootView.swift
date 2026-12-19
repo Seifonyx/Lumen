@@ -22,7 +22,6 @@ struct RootView: View {
     @State private var settingsOpen = false
     @State private var modelsOpen = false
     /// The quick switch under the title; its "All models" opens the full list.
-    @State private var switcherOpen = false
     @State private var discardConfirmation = false
     private struct Inventory: Equatable { let account: String; let ids: Set<String> }
     private var inventory: Inventory { Inventory(account: engine.accountID, ids: Set(engine.savedConversations.map(\.id))) }
@@ -34,7 +33,6 @@ struct RootView: View {
     /// Siri, a Shortcut or a link's message, handed to the new chat's composer.
     @State private var handoff: ComposerRequest?
     @State private var projectEditor: ProjectEditorTarget?
-    @AppStorage("lumen.autoModel") private var autoModel = false
     @State private var pendingDestination: Destination?
     @FocusState private var composerFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -118,42 +116,16 @@ struct RootView: View {
                         }
                         .sharedBackgroundVisibility(.hidden)
                         ToolbarItem(placement: .principal) {
-                            // The model you're talking to: tap for a quick switch, with the full list one row away.
-                            Button { switcherOpen = true } label: {
-                                HStack(spacing: 5) {
-                                    if autoModel {
-                                        Image(systemName: "sparkles")
-                                            .font(.footnote.weight(.semibold))
-                                            .foregroundStyle(LumenPalette.muted)
-                                            .accessibilityHidden(true)
-                                    }
-                                    Text(modelTitle)
-                                        .font(.system(.body, design: .rounded, weight: .semibold))
-                                        .foregroundStyle(LumenPalette.ink)
-                                        .lineLimit(1)
-                                        .accessibilityIdentifier("compactModelLabel")
-                                    Image(systemName: "chevron.down")
-                                        .font(.caption2.weight(.bold))
-                                        .foregroundStyle(LumenPalette.muted)
-                                }
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityShowsLargeContentViewer {
-                                Label(modelTitle, systemImage: "cpu")
-                            }
-                            .accessibilityLabel("Model: " + (autoModel ? "Auto" : engine.selectedModel?.name ?? "Not selected"))
-                            .accessibilityHint("Shows Auto, your recent models and the full list.")
-                            .accessibilityIdentifier("chooseModel")
-                            .popover(isPresented: $switcherOpen, arrowEdge: .top) {
-                                ModelSwitcher(engine: engine, connections: connections) {
-                                    // After the panel has gone, so the sheet isn't refused mid-dismissal.
-                                    Task { @MainActor in
-                                        try? await Task.sleep(for: .milliseconds(350))
-                                        modelsOpen = true
-                                    }
-                                }
+                            // The chat's name; what answers it lives in the composer, beside the +.
+                            if let title = chatTitle {
+                                Text(title)
+                                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                                    .foregroundStyle(LumenPalette.ink)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .frame(maxWidth: 200)
+                                    .accessibilityAddTraits(.isHeader)
+                                    .accessibilityIdentifier("chatTitle")
                             }
                         }
                     }
@@ -301,7 +273,7 @@ struct RootView: View {
                          })
             .diagnosticsScreen("settings")
         }
-        .sheet(isPresented: $modelsOpen) { ModelSheet(engine: engine, connections: connections, sync: sync).diagnosticsScreen("models") }
+        .sheet(isPresented: $modelsOpen) { ModelTray(engine: engine, connections: connections, sync: sync).diagnosticsScreen("models") }
         .sheet(item: $projectEditor) { target in
             ProjectEditorSheet(target: target, sync: sync) { id in
                 setSidebar(false)
@@ -374,17 +346,12 @@ struct RootView: View {
         }
     }
 
-    /// The provider's familiar name for the chosen model; the full model name is in the list and read by VoiceOver.
-    private var modelTitle: String {
-        if autoModel { return "Auto" }
-        guard let model = engine.selectedModel else { return "Choose model" }
-        switch model.providerId.lowercased() {
-        case "gemini": return "Gemini"
-        case "anthropic": return "Claude"
-        case "openai": return "OpenAI"
-        case "groq": return "Groq"
-        default: return model.name
-        }
+    /// The chat's name once it has one; a new chat has none yet.
+    private var chatTitle: String? {
+        let chat = engine.currentConversation
+        if chat.messages.isEmpty { return engine.isTemporary ? "Temporary chat" : nil }
+        let title = chat.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? nil : title
     }
 
     /// Opens or closes the sidebar. `velocity` is the finger's speed when it let go (points per second), so a flick
@@ -465,14 +432,14 @@ struct RootView: View {
         if engine.currentConversation.id == link.chatID { requests.openChat = nil; return }
         guard let chat = engine.savedConversations.first(where: { $0.id == link.chatID }) else { return }
         requests.openChat = nil
-        settingsOpen = false; modelsOpen = false; switcherOpen = false; projectEditor = nil
+        settingsOpen = false; modelsOpen = false; projectEditor = nil
         requestOpenConversation(chat)
     }
 
     private func takeRequest() {
         guard auth.hasRestored, engine.accountID == (auth.currentUser?.id ?? "device"), let next = requests.pending else { return }
         requests.pending = nil
-        settingsOpen = false; modelsOpen = false; switcherOpen = false; projectEditor = nil
+        settingsOpen = false; modelsOpen = false; projectEditor = nil
         request(.compose(next))
     }
 

@@ -379,6 +379,10 @@ def verify_roundtrip(shard='all'):
         assert auto_reply.get('model', {}).get('stringValue') in ('fixture-model', 'meta-llama/llama-4-scout-17b-16e-instruct'), \
             'Auto reply lost its model: ' + repr(auto_reply.get('model'))
         assert auto_reply['route']['stringValue'], 'Auto reply lost its reason'
+        # A layout goes in its own order: the question went first to the layout's first model.
+        layout_requests = [r for r in REQUESTS if any(m.get('content') == 'NATIVE_LAYOUT_QUESTION' for m in r.get('messages', []))]
+        assert layout_requests and layout_requests[0].get('model') == 'fixture-model', \
+            'The layout did not start with its first model: ' + repr([r.get('model') for r in layout_requests])
         checks['autoRouteRecorded'] = True
         # Memory: the request carried the saved memory and About you, and the reply's hidden line became a memory
         # in the web's document, next to the one already there.

@@ -69,6 +69,51 @@ private final class ScriptedClient: AIStreamingClient, @unchecked Sendable {
     }
     private var reply: (ChatEngine) -> ChatMessage? { { $0.currentConversation.messages.last } }
 
+    private func sendLayout(_ engine: ChatEngine, _ models: [AIModel], after: Duration, onFailure: Bool) async {
+        engine.selectModel(models[0])
+        await engine.submit(prompt: "hi", apiKey: "k", fallbacks: models.dropFirst().map { ReplyAttempt(model: $0, apiKey: "k") },
+                            route: "Coding", order: ReplyOrder(name: "Coding", moveOnAfter: after, moveOnFailure: onFailure))?.value
+    }
+
+    @Test func aLayoutRacesItsNextModelInOrderEvenWhenItIsPaid() async {
+        // A layout is the person's own order: a slow first model gets the next one raced against it after the
+        // layout's wait, whatever its provider charges, and the reply says which layout moved on and why.
+        let client = ScriptedClient([groqFast.id: .init(delay: .seconds(5), chunks: [.text("From Groq")]),
+                                     gpt.id: .init(chunks: [.text("From OpenAI")]), flash.id: .init(chunks: [.text("From Gemini")])])
+        let engine = engine(client)
+        let started = ContinuousClock.now
+        await sendLayout(engine, [groqFast, gpt, flash], after: .milliseconds(150), onFailure: true)
+        #expect(client.started == [groqFast.id, gpt.id], "The next model in the layout's order, not a free one from elsewhere")
+        #expect(reply(engine)?.content == "From OpenAI")
+        #expect(reply(engine)?.route == "Coding: the first choice was slow to start")
+        #expect(ContinuousClock.now - started < .seconds(3))
+    }
+
+    @Test func aLayoutThatStaysOnFailureDoesNotMoveOn() async {
+        let client = ScriptedClient([groqFast.id: .init(failure: ProviderRequestError.http(429, "Groq")), gpt.id: .init(chunks: [.text("From OpenAI")])])
+        let engine = engine(client)
+        await sendLayout(engine, [groqFast, gpt], after: .seconds(5), onFailure: false)
+        #expect(client.started == [groqFast.id])
+        if case .error = reply(engine)?.status {} else { Issue.record("The failure is the reply's outcome") }
+    }
+
+    @Test func aLayoutMovesOnAfterAFailureInItsOrder() async {
+        let client = ScriptedClient([groqFast.id: .init(failure: ProviderRequestError.http(429, "Groq")),
+                                     claude.id: .init(chunks: [.text("From Anthropic")]), flash.id: .init(chunks: [.text("From Gemini")])])
+        let engine = engine(client)
+        await sendLayout(engine, [groqFast, claude, flash], after: .seconds(5), onFailure: true)
+        #expect(client.started == [groqFast.id, claude.id])
+        #expect(reply(engine)?.content == "From Anthropic")
+        #expect(reply(engine)?.route == "Coding: the first choice was unavailable")
+    }
+
+    @Test func layoutsRoundTripAndKeepOnlyConnectedModelsInOrder() {
+        let layout = ModelLayout(name: "Coding", models: [gpt.key, "gone:model", groqFast.key], moveOnAfter: 5)
+        #expect(ModelLayouts.decode(ModelLayouts.encode([layout])) == [layout])
+        #expect(ModelLayouts.decode("not json").isEmpty)
+        #expect(layout.available(in: [groqFast, flash, gpt]) == [gpt, groqFast])
+    }
+
     @Test func aFailureInsideTheStreamFallsBackAtOnce() async {
         // Real providers report limits and outages after the request opens, inside the stream.
         let client = ScriptedClient([groqFast.id: .init(failure: ProviderRequestError.http(429, "Groq")), flash.id: .init(chunks: [.text("From Gemini")])])

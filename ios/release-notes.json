@@ -1,13 +1,14 @@
 {
-  "title": "Tab bar · 0.9.1",
-  "description": "The tab bar sits under the message box, and the sidebar and model list are simpler.",
+  "title": "Layouts · 0.10.0",
+  "description": "Choose what answers from the message box, and make layouts: your own models in order, with fallbacks.",
   "notes": [
-    "The tab bar no longer covers the message box: the composer, and New project, sit just above it.",
-    "Tabs are a row of icons on the page itself, with a soft pill under the open one.",
-    "Slide a finger along the row: the pill follows it and shows where you'll land; let go to go there.",
-    "Tapping the open tab again goes back to its first page.",
-    "The sidebar's foot shows you, with your photo and name, for Settings, beside a round New chat button; search stays at the top.",
-    "In Models, Connect a provider is a + beside the search field, and Recent is left to the quick switch under the model name.",
-    "New chat appears once a chat has messages, and Temporary chat only in a new chat."
+    "The message box is a solid bar now, not glass: what you write on top, and +, the model, the microphone and Send under it.",
+    "What answers sits beside the +. Tap it for the model tray, which opens halfway with everything most messages need.",
+    "Layouts: pick models in the order to try them. If the first hasn't started after a few seconds, the next one starts too, and whichever speaks first answers.",
+    "A layout also moves on when a model fails or hits a limit. You can turn that off.",
+    "Each reply from a layout says which of its models answered, and why it moved on.",
+    "The tray shows Auto and your layouts as cards, then your models: the one in use, your favourites and recent ones.",
+    "Pull the tray up for every model, by provider. Search is at its foot; the filter is top left and Connect a provider top right.",
+    "The top bar shows the chat's name."
   ]
 }

@@ -77,23 +77,64 @@ final class LumenUITests: XCTestCase {
     }
 
     private func openModelPicker(capture name: String? = nil) {
-        // The chosen model is the title of the chat screen; tapping it shows the quick switch, whose last row
-        // opens the full list.
+        // What answers sits in the composer, beside the +; tapping it opens the model tray halfway.
         let picker = app.buttons["chooseModel"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The chat title must offer the model list")
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The composer must offer the model tray")
         picker.tap()
-        let all = app.buttons["modelSwitcherAll"]
-        XCTAssertTrue(all.waitForExistence(timeout: 5), "The quick switch must lead to every model")
-        if let name { capture(name) }
-        all.tap()
         XCTAssertTrue(app.navigationBars["Models"].waitForExistence(timeout: 5))
+        if let name { capture(name) }
+    }
+
+    /// The tray has no Done: it closes like any sheet, by tapping the chat above it or dragging it down.
+    private func closeModels() {
+        let bar = app.navigationBars["Models"]
+        for _ in 0..<3 where bar.exists {
+            if bar.frame.minY > app.frame.height * 0.3 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+            } else {
+                let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+                start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)),
+                            withVelocity: .fast, thenHoldForDuration: 0)
+            }
+            if bar.waitForNonExistence(timeout: 3) { return }
+        }
+        XCTAssertFalse(bar.exists, "Tapping above the tray or dragging it down must close it")
+    }
+
+    /// Scrolls the tray (pulling it up first) until a row exists: the list builds rows only as they come into view.
+    private func reveal(_ element: XCUIElement) {
+        for _ in 0..<6 where !clearOfSearch(element) {
+            app.collectionViews.firstMatch.swipeUp()
+            _ = element.waitForExistence(timeout: 1)
+        }
+    }
+
+    /// On screen and above the search field at the tray's foot (XCTest counts a row under it as hittable).
+    private func clearOfSearch(_ element: XCUIElement) -> Bool {
+        guard element.exists, element.isHittable else { return false }
+        let search = app.searchFields.firstMatch
+        return !search.exists || element.frame.maxY <= search.frame.minY - 4
+    }
+
+    /// Opens a chat row's menu and picks from it. A press can land as a tap while the sidebar is still settling
+    /// (after a sheet closes), which opens the chat instead: then open the sidebar and press again.
+    private func chooseFromMenu(of row: XCUIElement, _ item: String) {
+        for attempt in 0..<3 {
+            if attempt > 0, !app.buttons["sidebarNewChat"].exists { openSidebar() }
+            _ = row.waitForExistence(timeout: 5)
+            row.press(forDuration: 1)
+            let button = app.buttons[item]
+            if button.waitForExistence(timeout: 3) { button.tap(); return }
+        }
+        XCTFail("A chat's menu must offer \(item)")
     }
 
     /// Taps a model in the list, scrolling it into view first: in the half-height sheet a row can sit
     /// beneath the floating search field.
     private func tapModel(_ model: XCUIElement) {
-        XCTAssertTrue(model.waitForExistence(timeout: 10))
-        for _ in 0..<4 where !model.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        if !model.waitForExistence(timeout: 5) { reveal(model) }
+        XCTAssertTrue(model.waitForExistence(timeout: 5))
+        reveal(model)
         // A tap while the list is still coasting from the swipe only stops it: tap again until the list closes.
         for _ in 0..<3 {
             model.tap()
@@ -106,7 +147,10 @@ final class LumenUITests: XCTestCase {
         // No keyboard button: tapping the conversation (or dragging it down) puts the keyboard away.
         // (A point in the window, just below the bar: "the first scroll view" can be the keyboard's own
         // suggestion strip, and tapping that types a word instead.)
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
+        // Just under the top bar, which at the largest text sizes is all that's left above the chat bar.
+        let window = app.windows.firstMatch
+        let below = max(window.frame.height * 0.18, app.buttons["openSidebar"].frame.maxY + 24)
+        window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.width / 2, dy: below)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
                       "Tapping the conversation must hide the keyboard")
     }
@@ -274,7 +318,7 @@ final class LumenUITests: XCTestCase {
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["attachFile"].exists, "The composer must show the plus button")
         XCTAssertTrue(app.buttons["sendMessage"].exists, "The composer must show Send")
-        XCTAssertTrue(app.buttons["chooseModel"].exists, "The chat title must show the model")
+        XCTAssertTrue(app.buttons["chooseModel"].exists, "The composer must show what answers")
         XCTAssertFalse(app.buttons["hideKeyboard"].exists, "No separate keyboard button above the keyboard")
         enterDraft("A draft above the keyboard")
         let keyboard = app.keyboards.firstMatch
@@ -304,9 +348,10 @@ final class LumenUITests: XCTestCase {
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
             capture("composer-focused-\(theme.lowercased())")
             dismissKeyboardByTappingTheConversation()
-            openModelPicker(capture: "switcher-\(theme.lowercased())")
-            capture("models-\(theme.lowercased())")
-            app.buttons["Done"].tap()
+            openModelPicker(capture: "models-\(theme.lowercased())")
+            app.collectionViews.firstMatch.swipeUp()
+            capture("models-full-\(theme.lowercased())")
+            closeModels()
             for tab in ["chat", "projects", "library"] {
                 XCTAssertTrue(app.buttons["tab-" + tab].waitForExistence(timeout: 3), tab + " must be a tab at the foot of the screen")
             }
@@ -398,6 +443,8 @@ final class LumenUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(45)
         var reloads = 0
         while !model.exists && Date() < deadline {
+            reveal(model)
+            if model.exists { break }
             if reload.exists && reload.isEnabled && reloads < 2 {
                 reload.tap()
                 reloads += 1
@@ -659,8 +706,7 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Recovery notes from last winter"].waitForExistence(timeout: 60),
                       "Opening a synced chat must eventually load its message documents")
         app.buttons["openSidebar"].tap()
-        row.press(forDuration: 1)
-        app.buttons["Rename"].tap()
+        chooseFromMenu(of: row, "Rename")
         let name = app.textFields["conversationName"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
@@ -668,11 +714,10 @@ final class LumenUITests: XCTestCase {
         name.typeText("Renamed training chat")
         app.buttons["saveConversationName"].tap()
         XCTAssertTrue(app.staticTexts["Renamed training chat"].waitForExistence(timeout: 5))
-        row.press(forDuration: 1)
-        app.buttons["Pin"].tap()
+        _ = app.textFields["conversationName"].waitForNonExistence(timeout: 5)
+        chooseFromMenu(of: row, "Pin")
         // Sections: make one from a chat's menu, which moves the chat into it; fold it away and back.
-        row.press(forDuration: 1)
-        app.buttons["Move to section"].tap()
+        chooseFromMenu(of: row, "Move to section")
         app.buttons["New section…"].tap()
         let sectionName = app.textFields["sectionName"]
         XCTAssertTrue(sectionName.waitForExistence(timeout: 5))
@@ -687,8 +732,7 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "A folded section hides its chats")
         section.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.press(forDuration: 1)
-        app.buttons["Archive"].tap()
+        chooseFromMenu(of: row, "Archive")
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
         app.buttons["sidebarSearchButton"].tap()
         XCTAssertTrue(app.navigationBars["Search"].waitForExistence(timeout: 5))
@@ -770,7 +814,7 @@ final class LumenUITests: XCTestCase {
         openModelPicker()
         XCTAssertTrue(app.navigationBars["Models"].waitForExistence(timeout: 5))
         try audit("models")
-        app.buttons["Done"].tap()
+        closeModels()
     }
 
     func testProjectsSyncWithTheWeb() {
@@ -847,6 +891,41 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(reasoning.waitForExistence(timeout: 5), "Opening it shows the reasoning")
         XCTAssertEqual(thought.value as? String, "Shown")
         capture("thinking-reply")
+
+        // A layout: your own models in order, each the next one's fallback. Made in the tray, chosen like Auto,
+        // and the reply names the layout.
+        openModelPicker()
+        let newLayout = app.buttons["newLayout"]
+        XCTAssertTrue(newLayout.waitForExistence(timeout: 5), "The tray must offer a new layout beside Auto")
+        newLayout.tap()
+        let name = app.textFields["layoutName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { name.tap() }
+        name.typeText("Coding")
+        for model in ["fixture-model", "meta-llama/llama-4-scout-17b-16e-instruct"] {
+            app.buttons["layoutAddModel"].tap()
+            let pick = app.buttons["layoutPick-groq-" + model]
+            XCTAssertTrue(pick.waitForExistence(timeout: 5), "Every connected model can join a layout")
+            // A tap while the page is still sliding in can be lost: tap again until it goes back to the layout.
+            for _ in 0..<3 where pick.exists {
+                pick.tap()
+                if pick.waitForNonExistence(timeout: 3) { break }
+            }
+            XCTAssertFalse(pick.exists, "Picking a model goes back to the layout")
+        }
+        capture("layout-editor")
+        app.buttons["saveLayout"].tap()
+        let card = app.buttons["Coding layout"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "A saved layout appears beside Auto")
+        capture("models-with-layout")
+        card.tap()
+        XCTAssertTrue(app.navigationBars["Models"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["chooseModel"].label, "Model: Coding layout")
+        enterDraft("NATIVE_LAYOUT_QUESTION")
+        app.buttons["sendMessage"].tap()
+        let byLayout = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Answered by ' AND label CONTAINS 'Coding'")).firstMatch
+        XCTAssertTrue(byLayout.waitForExistence(timeout: 20), "A layout's reply names the layout")
+        capture("layout-reply")
         settings()
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 20))
     }

@@ -33,6 +33,9 @@ struct ChatView: View {
     /// laid out), until you scroll yourself. A fixed time limit missed slower devices.
     @State private var pinHolds = false
     @ScaledMetric(relativeTo: .body) private var sendSize: CGFloat = 36
+    /// The composer's round buttons grow with the text, up to a point: at the largest sizes their symbols still
+    /// grow, but the bar keeps room for the conversation above it.
+    private var buttonSize: CGFloat { min(sendSize, 50) }
     @State private var sends = 0
     @State private var memoryNoticeVisible = false
     @AppStorage("lumen.autoModel") private var autoModel = false
@@ -404,9 +407,9 @@ struct ChatView: View {
         ComposerAttachments(composer: composer, engine: engine, importing: $attachmentImporting) {
             TextField(dictation.state == .listening ? "Listening…" : "Message Lumen", text: Binding(get: { composerAligned ? composer.draft : "" }, set: { if composerAligned { composer.draft = $0 } }), axis: .vertical)
                 .disabled(!composerAligned)
-                // At accessibility text sizes a few lines already fill the screen: the bar stops growing
-                // at three and scrolls inside, so the conversation stays visible.
-                .lineLimit(typeSize.isAccessibilitySize ? 1...3 : 1...8)
+                // At accessibility text sizes a couple of lines already fill the screen: the bar stops growing
+                // at two and scrolls inside, so the conversation stays visible above the tools row.
+                .lineLimit(typeSize.isAccessibilitySize ? 1...2 : 1...8)
                 .font(.body)
                 .focused(focused)
                 .onChange(of: focused.wrappedValue) { _, isFocused in if isFocused { warmConnections() } }
@@ -431,7 +434,7 @@ struct ChatView: View {
                     Image(systemName: "stop.fill")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(LumenPalette.canvas)
-                        .frame(width: sendSize, height: sendSize)
+                        .frame(width: buttonSize, height: buttonSize)
                         .background(LumenPalette.ink, in: Circle())
                         .frame(minWidth: 44, minHeight: 44)
                 }
@@ -443,7 +446,7 @@ struct ChatView: View {
                     Image(systemName: "arrow.up")
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(canSend ? LumenPalette.accentOnFill : LumenPalette.muted)
-                        .frame(width: sendSize, height: sendSize)
+                        .frame(width: buttonSize, height: buttonSize)
                         // Lumen's colour, kept for the one button a chat is for.
                         .background(canSend ? LumenPalette.accent : LumenPalette.elevated, in: Circle())
                         .frame(minWidth: 44, minHeight: 44)
@@ -475,11 +478,15 @@ struct ChatView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(LumenPalette.ink)
                 }
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(LumenPalette.ink)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                // At accessibility sizes the name can't fit beside the other tools: the mark alone, with the name
+                // in the Large Content Viewer and read by VoiceOver.
+                if !typeSize.isAccessibilitySize {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(LumenPalette.ink)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(LumenPalette.muted)
@@ -494,6 +501,7 @@ struct ChatView: View {
         }
         .buttonStyle(.plain)
         .layoutPriority(-1)
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: autoModel ? "sparkles" : "cpu") }
         .accessibilityLabel("Model: " + (autoModel ? "Auto" : layout.map { $0.name + " layout" } ?? model?.name ?? "Not selected"))
         .accessibilityHint("Choose Auto, a layout or a model")
         .accessibilityIdentifier("chooseModel")
@@ -509,7 +517,7 @@ struct ChatView: View {
                 .font(.body.weight(listening ? .semibold : .regular))
                 .foregroundStyle(listening ? LumenPalette.canvas : LumenPalette.muted)
                 .symbolEffect(.variableColor.iterative, options: .repeating, isActive: listening && !reduceMotion)
-                .frame(width: sendSize, height: sendSize)
+                .frame(width: buttonSize, height: buttonSize)
                 .background(listening ? LumenPalette.ink : LumenPalette.control, in: Circle())
                 .overlay(Circle().strokeBorder(listening ? .clear : LumenPalette.controlStroke, lineWidth: 0.5))
                 .frame(minWidth: 44, minHeight: 44)

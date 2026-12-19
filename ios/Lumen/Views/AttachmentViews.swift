@@ -74,7 +74,7 @@ struct ComposerAttachments<Field: View, Content: View>: View {
                     Image(systemName: "plus")
                         .font(.body.weight(.medium))
                         .foregroundStyle(canAttach ? LumenPalette.ink : LumenPalette.muted)
-                        .frame(width: control, height: control)
+                        .frame(width: min(control, 50), height: min(control, 50))
                         .background(LumenPalette.control, in: Circle())
                         .overlay(Circle().strokeBorder(LumenPalette.controlStroke, lineWidth: 0.5))
                         .frame(minWidth: 44, minHeight: 44)

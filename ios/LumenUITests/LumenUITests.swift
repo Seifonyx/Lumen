@@ -147,7 +147,10 @@ final class LumenUITests: XCTestCase {
         // No keyboard button: tapping the conversation (or dragging it down) puts the keyboard away.
         // (A point in the window, just below the bar: "the first scroll view" can be the keyboard's own
         // suggestion strip, and tapping that types a word instead.)
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
+        // Just under the top bar, which at the largest text sizes is all that's left above the chat bar.
+        let window = app.windows.firstMatch
+        let below = max(window.frame.height * 0.18, app.buttons["openSidebar"].frame.maxY + 24)
+        window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.width / 2, dy: below)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
                       "Tapping the conversation must hide the keyboard")
     }
@@ -903,8 +906,12 @@ final class LumenUITests: XCTestCase {
             app.buttons["layoutAddModel"].tap()
             let pick = app.buttons["layoutPick-groq-" + model]
             XCTAssertTrue(pick.waitForExistence(timeout: 5), "Every connected model can join a layout")
-            pick.tap()
-            XCTAssertTrue(pick.waitForNonExistence(timeout: 5))
+            // A tap while the page is still sliding in can be lost: tap again until it goes back to the layout.
+            for _ in 0..<3 where pick.exists {
+                pick.tap()
+                if pick.waitForNonExistence(timeout: 3) { break }
+            }
+            XCTAssertFalse(pick.exists, "Picking a model goes back to the layout")
         }
         capture("layout-editor")
         app.buttons["saveLayout"].tap()

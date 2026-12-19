@@ -629,8 +629,12 @@ struct LayoutEditor: View {
             }
         }
         .onAppear { if target.isNew && draft.name.isEmpty { naming = true } }
-        .sheet(isPresented: $adding) {
-            LayoutModelPicker(models: models.filter { !draft.models.contains($0.key) }) { draft.models.append($0.key) }
+        // A page inside the tray, not a second sheet over it.
+        .navigationDestination(isPresented: $adding) {
+            LayoutModelPicker(models: models.filter { !draft.models.contains($0.key) }) { model in
+                draft.models.append(model.key)
+                adding = false
+            }
         }
     }
 }
@@ -639,7 +643,6 @@ struct LayoutEditor: View {
 private struct LayoutModelPicker: View {
     let models: [AIModel]
     let pick: (AIModel) -> Void
-    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
     private var shown: [AIModel] {
@@ -649,34 +652,27 @@ private struct LayoutModelPicker: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List(shown, id: \.key) { model in
-                Button {
-                    pick(model)
-                    dismiss()
-                } label: {
-                    HStack(spacing: 12) {
-                        ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 30)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(model.name).foregroundStyle(LumenPalette.ink).lineLimit(2)
-                            Text(model.provider?.name ?? model.providerId).font(.footnote).foregroundStyle(LumenPalette.muted)
-                        }
+        List(shown, id: \.key) { model in
+            Button { pick(model) } label: {
+                HStack(spacing: 12) {
+                    ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.name).foregroundStyle(LumenPalette.ink).lineLimit(2)
+                        Text(model.provider?.name ?? model.providerId).font(.footnote).foregroundStyle(LumenPalette.muted)
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("layoutPick-" + model.providerId + "-" + model.id)
+                .contentShape(Rectangle())
             }
-            .overlay {
-                if shown.isEmpty { ContentUnavailableView.search(text: query) }
-            }
-            .scrollContentBackground(.hidden)
-            .background(LumenPalette.canvas)
-            .searchable(text: $query, prompt: "Search models")
-            .navigationTitle("Add a model")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("layoutPick-" + model.providerId + "-" + model.id)
         }
-        .presentationDetents([.large])
+        .overlay {
+            if shown.isEmpty { ContentUnavailableView.search(text: query) }
+        }
+        .scrollContentBackground(.hidden)
+        .background(LumenPalette.canvas)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
+        .navigationTitle("Add a model")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

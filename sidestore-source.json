@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.10.0",
+          "date": "2026-12-19",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.10.0/Lumen.ipa",
+          "size": 8346636,
+          "sha256": "9e396d6cfbfaeaf0cc1a6a37b64daf6126232cc3a6a9449035a9a4850d8249c6",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Choose what answers from the message box, and make layouts: your own models in order, with fallbacks.\n\n\u2022 The message box is a solid bar now, not glass: what you write on top, and +, the model, the microphone and Send under it.\n\u2022 What answers sits beside the +. Tap it for the model tray, which opens halfway with everything most messages need.\n\u2022 Layouts: pick models in the order to try them. If the first hasn't started after a few seconds, the next one starts too, and whichever speaks first answers.\n\u2022 A layout also moves on when a model fails or hits a limit. You can turn that off.\n\u2022 Each reply from a layout says which of its models answered, and why it moved on.\n\u2022 The tray shows Auto and your layouts as cards, then your models: the one in use, your favourites and recent ones.\n\u2022 Pull the tray up for every model, by provider. Search is at its foot; the filter is top left and Connect a provider top right.\n\u2022 The top bar shows the chat's name."
+        },
+        {
           "version": "0.9.1",
           "date": "2026-12-19",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.9.1/Lumen.ipa",

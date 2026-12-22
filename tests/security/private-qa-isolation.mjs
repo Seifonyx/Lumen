@@ -267,16 +267,27 @@ try {
     // Existing SideStore listing workflow on main, and the relay setup guide shortened in the Markdown cleanup.
     '.github/workflows/sidestore-release-source.yml', 'server/provider-relay/README.md',
     // Fresh native iOS build/release workflow; independent of the web and synthetic QA builds.
-    '.github/workflows/ios-native.yml'];
+    '.github/workflows/ios-native.yml',
+    // Custom endpoints (owner-approved plan, 2026-12-22): the owner's own OpenAI-compatible servers, OpenRouter models
+    // added by ID, and an uncensored tag Auto never picks. The browser calls a server the owner entered directly, with
+    // that server's own key and nothing else's; plain http only on local addresses, no redirects, no cookies. The relay
+    // still refuses unknown hosts. Rules and sign-in are unchanged; the two account files are pinned below.
+    'src/components/CustomModels.tsx', 'src/lib/ai/custom-models.js', 'src/lib/ai/catalog-cache.js', 'src/lib/ai/chat.js',
+    'src/lib/ai/health.js', 'src/lib/ai/provider-config.js', 'src/lib/ai/providers.js', 'src/lib/ai/recovery.js',
+    'src/lib/helper-routing.ts', 'src/lib/layout-policy.ts', 'src/lib/research.ts', 'src/lib/routing.ts'];
   // Phase 2 native cross-client data safety requires one production web sync change:
   // keep shared cloud originals after deleting the uploading chat. Pin the full Git
   // blob hash, so no other sync/transport changes can silently bypass this audit.
   const reviewedSharedOriginalFix = new Map([
     ['src/lib/sync.ts', '265a50107955a21ff2cf4b85f885a52e69115dc0'],
+    // Custom endpoints: the account document's `customModels` field, kept beside the other providers' keys and written
+    // only when changed here.
+    ['src/lib/firebase.ts', 'f4bb0ca05a4975c6afca5eb2eb06ded20c4440b7'],
+    ['src/lib/account-key-persistence.ts', '90f310a46f93cf38f9962ce6908b76e47ba7702b'],
   ]);
   for (const [file, expectedBlob] of reviewedSharedOriginalFix) {
     const blob = execFileSync('git', ['hash-object', file], { encoding: 'utf8' }).trim();
-    assert.equal(blob, expectedBlob, `${file} differs from reviewed cloud-original retention fix`);
+    assert.equal(blob, expectedBlob, `${file} differs from its reviewed version`);
   }
   const changed = execFileSync('git', ['diff', '--name-only', base, '--', ...guarded], { encoding: 'utf8' })
     .trim().split('\n').filter((f) => f && !cp02.includes(f) && !reviewedSharedOriginalFix.has(f));

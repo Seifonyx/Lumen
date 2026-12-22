@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.12.0",
+          "date": "2026-12-22",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.12.0/Lumen.ipa",
+          "size": 9063726,
+          "sha256": "b4070479d1117ac1cdf6fdf3e821fd6d3183d8f1587f07306f15a655979a6749",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Use Ollama, LM Studio, vLLM or a notebook as a provider.\n\n\u2022 Settings \u203a Providers has Custom endpoints: add a server's address, test it, and pick its models. Change the address any time; its models and layouts stay.\n\u2022 Add any OpenRouter model by its ID.\n\u2022 Uncensored models are labelled in the model list, and Auto never picks them. They answer only when you choose them or a layout that has them.\n\u2022 An endpoint that's offline is noticed in about 4 seconds and skipped for 2 minutes, so a layout moves on quickly.\n\u2022 Layouts sync with the web.\n\u2022 When a web search or a video can't be used, the reply says so in one line."
+        },
+        {
           "version": "0.11.2",
           "date": "2026-12-19",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.11.2/Lumen.ipa",
@@ -236,6 +245,7 @@
       "appPermissions": {
         "entitlements": [],
         "privacy": {
+          "NSLocalNetworkUsageDescription": "Lumen connects to a model server on your network when you add one in Settings.",
           "NSMicrophoneUsageDescription": "Lumen listens when you tap the microphone, so you can say your message instead of typing it.",
           "NSPhotoLibraryAddUsageDescription": "Lumen saves the pictures it makes to Photos when you tap Save.",
           "NSSpeechRecognitionUsageDescription": "Lumen turns what you say into text on this iPhone. Your voice isn't sent anywhere by Lumen."

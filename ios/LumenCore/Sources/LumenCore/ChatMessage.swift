@@ -44,6 +44,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var imagePrompt: String?
     /// The parts of the project's files this reply was given.
     public var knowledgeSources: [KnowledgeSource]?
+    /// Short notes under the reply, such as a tool step that was skipped (the web's `notices`).
+    public var notices: [String]?
 
     public init(
         id: String = UUID().uuidString,

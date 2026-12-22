@@ -74,6 +74,7 @@ struct ModelTraitsLine: View {
     private var parts: [Part] {
         var parts: [Part] = []
         if let provider { parts.append(Part(id: provider, symbol: nil)) }
+        if model.isUncensored { parts.append(Part(id: "Uncensored", symbol: nil)) }
         if free { parts.append(Part(id: "Free", symbol: nil)) }
         if model.supportsImages { parts.append(Part(id: "Images", symbol: "photo")) }
         if model.thinks { parts.append(Part(id: "Thinks", symbol: "lightbulb")) }
@@ -130,7 +131,7 @@ struct ModelDetailsSheet: View {
 
     private var speed: (value: String, note: String) {
         if let measured = health.measured(model) { return (String(format: "%.1f s", measured), "Measured on this iPhone") }
-        if let typical = model.provider?.typicalFirstToken { return (String(format: "About %.1f s", typical), "Typical for \(model.provider?.name ?? "this provider")") }
+        if let typical = model.provider?.typicalFirstToken { return (String(format: "About %.1f s", typical), "Typical for \(model.providerName)") }
         return ("Not measured", "Measured once you use it")
     }
 
@@ -143,13 +144,13 @@ struct ModelDetailsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 14) {
-                ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 52)
+                ProviderMark(id: model.providerId, name: model.providerName, size: 52)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.name)
                         .font(.system(.title3, design: .rounded, weight: .semibold))
                         .foregroundStyle(LumenPalette.ink)
                         .lineLimit(2)
-                    Text((model.provider?.name ?? model.providerId) + (model.isFree ? " · free" : ""))
+                    Text(model.providerName + (model.isUncensored ? " · uncensored" : "") + (model.isFree && model.providerId != AIProviderID.custom.rawValue ? " · free" : ""))
                         .font(.subheadline)
                         .foregroundStyle(LumenPalette.muted)
                         .lineLimit(1)

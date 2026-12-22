@@ -12,6 +12,15 @@ public enum AIProviderID: String, CaseIterable, Identifiable, Sendable {
     // Paid per use, or by subscription.
     case openai, anthropic, xai, deepseek, perplexity, moonshot, together, fireworks, deepinfra, novita, hyperbolic
     case nebius, chutes, featherless, venice, baseten, alibaba, aion
+    /// The servers you added yourself (`CustomEndpoint`), each with its own address and key.
+    case custom
+
+    /// The providers with one key and a fixed address: what every list of providers shows.
+    public static let allCases: [AIProviderID] = [
+        .gemini, .groq, .cerebras, .openrouter, .sambanova, .cloudflare, .mistral, .cohere, .nvidia, .huggingface,
+        .zai, .siliconflow, .scaleway, .ovh, .openai, .anthropic, .xai, .deepseek, .perplexity, .moonshot, .together,
+        .fireworks, .deepinfra, .novita, .hyperbolic, .nebius, .chutes, .featherless, .venice, .baseten, .alibaba, .aion,
+    ]
 
     public var id: String { rawValue }
 
@@ -49,6 +58,7 @@ public enum AIProviderID: String, CaseIterable, Identifiable, Sendable {
         case .baseten: "Baseten"
         case .alibaba: "Alibaba Cloud (Qwen)"
         case .aion: "Aion Labs"
+        case .custom: "Custom endpoints"
         }
     }
 
@@ -88,6 +98,7 @@ public enum AIProviderID: String, CaseIterable, Identifiable, Sendable {
         case .baseten: "https://inference.baseten.co/v1"
         case .alibaba: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
         case .aion: "https://api.aionlabs.ai/v1"
+        case .custom: "" // each endpoint has its own
         }
     }
 
@@ -127,6 +138,7 @@ public enum AIProviderID: String, CaseIterable, Identifiable, Sendable {
         case .baseten: page = "https://app.baseten.co/settings/api_keys"
         case .alibaba: page = "https://modelstudio.console.alibabacloud.com"
         case .aion: page = "https://www.aionlabs.ai"
+        case .custom: page = "https://docs.ollama.com/api/openai-compatibility"
         }
         return URL(string: page)!
     }

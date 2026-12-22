@@ -96,6 +96,9 @@ struct MessageRow: View {
             if !isUser, let knowledge = message.knowledgeSources, !knowledge.isEmpty, !message.content.isEmpty {
                 KnowledgePill(sources: knowledge)
             }
+            if !isUser, message.status != .streaming, let notices = message.notices {
+                ForEach(notices, id: \.self) { Text($0).font(.footnote).foregroundStyle(LumenPalette.muted) }
+            }
             if case .error(let error) = message.status {
                 Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.secondary)
             }

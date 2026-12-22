@@ -53,7 +53,7 @@ struct ModelTray: View {
                     HStack(spacing: 10) { ProgressView(); Text("Loading your models…").foregroundStyle(LumenPalette.muted) }
                 }
                 if !searching && !all.isEmpty {
-                    Section { modes(count: all.count, connected: all) }
+                    Section { modes(connected: all) }
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
@@ -119,11 +119,11 @@ struct ModelTray: View {
     // MARK: Auto and layouts
 
     /// Ways to answer, as cards in one row: Auto, each layout, then a new one.
-    private func modes(count: Int, connected: [AIModel]) -> some View {
+    private func modes(connected: [AIModel]) -> some View {
         // Two whole cards across, never a sliver of a third: more layouts scroll in, a card at a time.
         ScrollView(.horizontal) {
             HStack(spacing: 10) {
-                autoCard(count: count)
+                autoCard(count: connected.filter(\.allowedInAuto).count)
                 ForEach(layouts) { layout in layoutCard(layout, connected: connected) }
                 newLayoutCard
             }
@@ -222,7 +222,7 @@ struct ModelTray: View {
                                         .font(.system(size: 8, weight: .bold))
                                         .foregroundStyle(LumenPalette.muted)
                                 }
-                                ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 20)
+                                ProviderMark(id: model.providerId, name: model.providerName, size: 20)
                             }
                             Text(models.count == 1 ? "1 model" : "\(models.count) models")
                                 .font(.caption)
@@ -284,10 +284,12 @@ struct ModelTray: View {
         var next = layouts
         if let index = next.firstIndex(where: { $0.id == layout.id }) { next[index] = layout } else { next.append(layout) }
         layoutsText = ModelLayouts.encode(next)
+        sync.saveLayouts()
     }
 
     private func delete(_ layout: ModelLayout) {
         layoutsText = ModelLayouts.encode(layouts.filter { $0.id != layout.id })
+        sync.saveLayouts()
         if activeLayout == layout.id { activeLayout = "" }
         if editing?.id == layout.id { editing = nil }
     }
@@ -302,7 +304,7 @@ struct ModelTray: View {
 
     private func matches(_ model: AIModel, _ health: ModelHealthSnapshot, _ favourites: Set<String>) -> Bool {
         let text = query.isEmpty || model.name.localizedCaseInsensitiveContains(query) || model.id.localizedCaseInsensitiveContains(query)
-            || (model.provider?.name.localizedCaseInsensitiveContains(query) ?? false)
+            || model.providerName.localizedCaseInsensitiveContains(query)
         return text && (filter?.includes(model, health: health, favourites: favourites) ?? true)
     }
 
@@ -323,7 +325,7 @@ struct ModelTray: View {
     @ViewBuilder private func providerSections(shown: [AIModel], total: Int, health: ModelHealthSnapshot, favourites: Set<String>) -> some View {
         let groups = Dictionary(grouping: shown, by: \.providerId)
         let inUse = engine.selectedModel?.providerId
-        let order = AIProviderID.allCases.filter { groups[$0.rawValue] != nil }.enumerated().sorted { lhs, rhs in
+        let order = (AIProviderID.allCases + [.custom]).filter { groups[$0.rawValue] != nil }.enumerated().sorted { lhs, rhs in
             let left = lhs.element.rawValue == inUse ? 0 : 1, right = rhs.element.rawValue == inUse ? 0 : 1
             return left == right ? lhs.offset < rhs.offset : left < right
         }.map(\.element)
@@ -449,8 +451,8 @@ struct ModelTray: View {
         let fast = ModelFilter.fast.includes(model, health: health, favourites: favourites)
         return Button { choose(model) } label: {
             HStack(spacing: 12) {
-                if showProvider, let provider = model.provider {
-                    ProviderMark(id: provider.rawValue, name: provider.name, size: 30)
+                if showProvider {
+                    ProviderMark(id: model.providerId, name: model.providerName, size: 30)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
@@ -462,7 +464,8 @@ struct ModelTray: View {
                             Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow).accessibilityHidden(true)
                         }
                     }
-                    ModelTraitsLine(model: model, fast: fast, provider: showProvider ? model.provider?.name : nil, free: model.isFree)
+                    ModelTraitsLine(model: model, fast: fast, provider: showProvider || model.providerId == AIProviderID.custom.rawValue ? model.providerName : nil,
+                                    free: model.isFree && model.providerId != AIProviderID.custom.rawValue)
                 }
                 Spacer(minLength: 6)
                 if let measured {
@@ -494,6 +497,9 @@ struct ModelTray: View {
         .contextMenu {
             Button("Details", systemImage: "info.circle") { details = ModelDetailsTarget(model: model) }
             Button(starred ? "Remove from favourites" : "Add to favourites", systemImage: starred ? "star.slash" : "star") { toggleFavourite(model) }
+            Button(model.isUncensored ? "Not uncensored" : "Mark as uncensored", systemImage: "tag") {
+                connections.setUncensored(!model.isUncensored, for: model)
+            }
         }
         .accessibilityAction(named: starred ? "Remove from favourites" : "Add to favourites") { toggleFavourite(model) }
     }
@@ -536,7 +542,7 @@ struct LayoutEditor: View {
         let rest = models.filter { !draft.models.contains($0.key) }
         let query = addQuery.trimmingCharacters(in: .whitespaces)
         return query.isEmpty ? rest : rest.filter {
-            $0.name.localizedCaseInsensitiveContains(query) || ($0.provider?.name.localizedCaseInsensitiveContains(query) ?? false)
+            $0.name.localizedCaseInsensitiveContains(query) || $0.providerName.localizedCaseInsensitiveContains(query)
         }
     }
     private func add(_ model: AIModel) {
@@ -568,17 +574,17 @@ struct LayoutEditor: View {
                             .background(LumenPalette.elevated, in: .circle)
                             .accessibilityHidden(true)
                         if let model = model(key) {
-                            ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId)
+                            ProviderMark(id: model.providerId, name: model.providerName)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(model.name).foregroundStyle(LumenPalette.ink).lineLimit(2)
-                                Text(model.provider?.name ?? model.providerId).font(.footnote).foregroundStyle(LumenPalette.muted)
+                                Text(model.providerName).font(.footnote).foregroundStyle(LumenPalette.muted)
                             }
                         } else {
                             Text("A model that isn't connected now").foregroundStyle(LumenPalette.muted)
                         }
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(index + 1). " + (model(key).map { "\($0.name), \($0.provider?.name ?? "")" } ?? "Not connected"))
+                    .accessibilityLabel("\(index + 1). " + (model(key).map { "\($0.name), \($0.providerName)" } ?? "Not connected"))
                     .accessibilityIdentifier("layoutStep-\(index)")
                 }
                 .onMove { draft.models.move(fromOffsets: $0, toOffset: $1) }
@@ -611,10 +617,10 @@ struct LayoutEditor: View {
                     ForEach(addable, id: \.key) { model in
                         Button { add(model) } label: {
                             HStack(spacing: 12) {
-                                ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 30)
+                                ProviderMark(id: model.providerId, name: model.providerName, size: 30)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(model.name).foregroundStyle(LumenPalette.ink).lineLimit(2)
-                                    Text(model.provider?.name ?? model.providerId).font(.footnote).foregroundStyle(LumenPalette.muted)
+                                    Text(model.providerName).font(.footnote).foregroundStyle(LumenPalette.muted)
                                 }
                                 Spacer(minLength: 0)
                                 Image(systemName: "plus.circle").foregroundStyle(LumenPalette.muted).accessibilityHidden(true)

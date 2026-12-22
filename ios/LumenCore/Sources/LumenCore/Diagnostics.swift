@@ -214,6 +214,8 @@ public extension Diagnostics {
             case .http(let code, _): return "http\(code)"
             case .noAnswer: return "noAnswer"
             case .stalled: return "stalled"
+            case .offline: return "offline"
+            case .noModelList: return "noModelList"
             case .missingSetup: return "missingSetup"
             case .emptyResponse: return "empty"
             case .invalidResponse: return "invalidResponse"

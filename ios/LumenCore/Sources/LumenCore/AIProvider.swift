@@ -18,6 +18,12 @@ public struct AIModel: Identifiable, Codable, Sendable, Equatable, Hashable {
     public var endpoint: String?
     /// Release time from the provider's list (seconds), newest first within a provider.
     public var created: Int?
+    /// For models you added (`CustomModel`): what they can do, whether they're uncensored, and whose endpoint.
+    public var tools: Bool?
+    public var streaming: Bool?
+    public var uncensored: Bool?
+    public var addedByHand: Bool?
+    public var endpointName: String?
 
     public init(id: String, name: String, providerId: String, description: String = "", contextWindow: Int? = nil,
                 vision: Bool? = nil, thinking: Bool? = nil, search: Bool? = nil, preview: Bool? = nil,
@@ -91,6 +97,8 @@ public enum ProviderRequestError: Error, LocalizedError, Sendable {
     case missingSetup(String)
     /// Didn't start answering within its limit, or stopped partway.
     case noAnswer(String), stalled(String)
+    /// Your own endpoint can't be reached, or answers without a model list.
+    case offline(String), noModelList(String)
     public var errorDescription: String? {
         switch self {
         case .unsupportedProvider: "This provider is not available in this version."
@@ -99,6 +107,8 @@ public enum ProviderRequestError: Error, LocalizedError, Sendable {
         case .responseTooLarge: "The provider response exceeded the supported size."
         case .missingSetup(let provider): "\(provider) needs more setup. Open it in Settings › Router."
         case .noAnswer(let provider): "\(provider) didn't start answering in time."
+        case .offline(let name): "\(name) is offline. Check that its server and tunnel are running and its address is current."
+        case .noModelList(let name): "\(name) answered, but there's no model list at this address. Most end in /v1."
         case .stalled(let provider): "\(provider) stopped sending the reply. Try again."
         case .http(let code, let provider):
             switch code {
@@ -159,6 +169,7 @@ public struct OpenAICompatibleStreamingClient: AIStreamingClient {
     public func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String, tools: ReplyTools) async throws -> AsyncThrowingStream<ReplyChunk, Error> {
         guard let provider = model.provider else { throw ProviderRequestError.unsupportedProvider(model.providerId) }
         let base = try apiBase(for: model)
+        let name = model.providerName
         var endpoint: URL
         switch provider.wire {
         case .gemini:
@@ -180,7 +191,8 @@ public struct OpenAICompatibleStreamingClient: AIStreamingClient {
         case .anthropic:
             request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        case .openAI: request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        // Your own server may need no key.
+        case .openAI: if !apiKey.isEmpty { request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
         }
         if provider == .openrouter {
             request.setValue("https://lumen-chat.web.app", forHTTPHeaderField: "HTTP-Referer")
@@ -189,9 +201,12 @@ public struct OpenAICompatibleStreamingClient: AIStreamingClient {
         let finalRequest = request
         let pool = self.pool
         return AsyncThrowingStream { continuation in
-            let handler = ProviderStreamHandler(provider: provider, model: model.id, continuation: continuation)
+            let handler = ProviderStreamHandler(provider: provider, name: name, model: model.id, whole: model.streaming == false, continuation: continuation)
             let task = pool.start(finalRequest, handler: handler)
-            continuation.onTermination = { @Sendable _ in task.cancel() }
+            // A model on your server may take a while to load, but the server itself answers at once when it's up:
+            // asking it alongside the message tells an offline one apart in seconds.
+            let check = provider == .custom ? pool.check(base.appendingPathComponent("models"), key: apiKey, of: task, name: name) : nil
+            continuation.onTermination = { @Sendable _ in task.cancel(); check?.cancel() }
         }
     }
 
@@ -225,6 +240,25 @@ final class StreamingPool: NSObject, URLSessionDataDelegate, @unchecked Sendable
         lock.withLock { handlers[task.taskIdentifier] = handler }
         task.resume()
         return task
+    }
+
+    /// Fails `task` as offline when its server doesn't answer a plain question in time.
+    func check(_ url: URL, key: String, of task: URLSessionDataTask, name: String) -> URLSessionDataTask {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = EndpointHealth.patience
+        if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+        let id = task.taskIdentifier
+        let probe = session.dataTask(with: request) { [weak self] _, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard let self, error.map({ EndpointHealth.down($0) }) ?? EndpointHealth.down(status) else { return }
+            self.session.delegateQueue.addOperation { [weak self] in
+                guard let self, let handler = self.lock.withLock({ self.handlers[id] }), !handler.responded else { return }
+                handler.complete(ProviderRequestError.offline(name))
+                task.cancel()
+            }
+        }
+        probe.resume()
+        return probe
     }
 
     /// A bare request to the host's root, without a key: its only purpose is the open connection it leaves behind.
@@ -294,7 +328,12 @@ final class StreamingPool: NSObject, URLSessionDataDelegate, @unchecked Sendable
 /// Reads one provider's event stream into reply chunks. Called only on the pool's serial delegate queue.
 final class ProviderStreamHandler: @unchecked Sendable {
     private let provider: AIProviderID
+    private let name: String
     private let model: String
+    /// The reply comes as one JSON answer, from a server that doesn't stream.
+    private let whole: Bool
+    private var body = Data()
+    private(set) var responded = false
     private let started = Date()
     private var events = 0
     private let continuation: AsyncThrowingStream<ReplyChunk, Error>.Continuation
@@ -305,32 +344,58 @@ final class ProviderStreamHandler: @unchecked Sendable {
     private var finished = false
     private var thinkTags = ThinkTagSplitter()
 
-    init(provider: AIProviderID, model: String, continuation: AsyncThrowingStream<ReplyChunk, Error>.Continuation) {
+    init(provider: AIProviderID, name: String, model: String, whole: Bool = false, continuation: AsyncThrowingStream<ReplyChunk, Error>.Continuation) {
         self.provider = provider
+        self.name = name
         self.model = model
+        self.whole = whole
         self.continuation = continuation
     }
 
     func receive(_ response: URLResponse) -> Bool {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        responded = true
         if (200...299).contains(status) { return true }
-        finish(ProviderRequestError.http(status, provider.name))
+        finish(provider == .custom && EndpointHealth.down(status) ? ProviderRequestError.offline(name) : ProviderRequestError.http(status, name))
         return false
     }
 
     func receive(_ data: Data) {
         guard !finished else { return }
+        if whole {
+            body.append(data)
+            if body.count > 8_000_000 { finish(ProviderRequestError.responseTooLarge) }
+            return
+        }
         do { try consume(decoder.append(data)) } catch { finish(error) }
     }
 
     func complete(_ error: (any Error)?) {
         guard !finished else { return }
-        if let error { finish(error); return }
+        if let error {
+            finish(provider == .custom && !responded && EndpointHealth.down(error) ? ProviderRequestError.offline(name) : error)
+            return
+        }
+        if whole { finishWhole(); return }
         do {
             try consume(decoder.finish())
             emit(thinkTags.flush())
             if !finished { finish(answered ? nil : ProviderRequestError.emptyResponse) }
         } catch { finish(error) }
+    }
+
+    private func finishWhole() {
+        guard let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              let message = (json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any] else {
+            finish(ProviderRequestError.invalidResponse)
+            return
+        }
+        if let reasoning = (message["reasoning_content"] as? String) ?? (message["reasoning"] as? String) { emit([.reasoning(reasoning)]) }
+        if let text = message["content"] as? String {
+            emit(thinkTags.split(text))
+            emit(thinkTags.flush())
+        }
+        finish(answered ? nil : ProviderRequestError.emptyResponse)
     }
 
     private func consume(_ events: [SSEEvent]) throws {
@@ -349,7 +414,7 @@ final class ProviderStreamHandler: @unchecked Sendable {
             if let failure = json["error"] {
                 // OpenRouter and others report a limit or outage inside the stream: keep its status, never its text.
                 let code = ((failure as? [String: Any])?["code"] as? Int) ?? ((failure as? [String: Any])?["status"] as? Int)
-                throw code.map { ProviderRequestError.http($0, provider.name) } ?? ProviderRequestError.invalidResponse
+                throw code.map { ProviderRequestError.http($0, name) } ?? ProviderRequestError.invalidResponse
             }
             if event.name == "error" { throw ProviderRequestError.invalidResponse }
             switch provider.wire {

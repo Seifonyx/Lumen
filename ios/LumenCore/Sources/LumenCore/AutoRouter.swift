@@ -150,7 +150,7 @@ public enum AutoRouter {
         // Rough tokens in the conversation: a model whose window it would overflow can't take it.
         let tokens = conversationCharacters / 3 + text.count / 3 + 1_500
         var seen = Set<String>()
-        let unique = models.filter { seen.insert($0.key).inserted }
+        let unique = models.filter { $0.allowedInAuto && seen.insert($0.key).inserted }
         let candidates = unique.map { ($0, Traits($0)) }.filter { model, traits in
             (!task.image || traits.vision) && (traits.context.map { tokens <= Int(Double($0) * 0.85) } ?? true)
         }
@@ -173,9 +173,9 @@ public enum AutoRouter {
         var rest = scored
         while !rest.isEmpty {
             var pick = 0
-            if let last = ranked.last?.model.providerId, rest[0].model.providerId == last {
+            if let last = ranked.last?.model.source, rest[0].model.source == last {
                 for at in rest.indices.dropFirst() where rest[at].score >= rest[0].score - 2.5 {
-                    if rest[at].model.providerId != last { pick = at; break }
+                    if rest[at].model.source != last { pick = at; break }
                 }
             }
             ranked.append(rest.remove(at: pick))

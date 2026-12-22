@@ -48,7 +48,7 @@ public enum ProviderInput {
             if !system.isEmpty { body["system"] = system }
             return body
         case .openAI:
-            return ["model": model.id, "stream": true, "messages": messages.map { message -> [String: Any] in
+            return ["model": model.requestID, "stream": model.streaming != false, "messages": messages.map { message -> [String: Any] in
                 let photos = images(message)
                 if photos.isEmpty { return ["role": message.role.rawValue, "content": text(message)] }
                 var content: [[String: Any]] = [["type": "text", "text": text(message).isEmpty ? "Review the attached image." : text(message)]]

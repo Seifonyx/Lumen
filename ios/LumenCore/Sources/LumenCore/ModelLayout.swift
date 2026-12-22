@@ -30,6 +30,14 @@ public struct ModelLayout: Codable, Identifiable, Equatable, Hashable, Sendable 
         models.compactMap { key in connected.first { $0.key == key } }.filter { !needsImages || $0.supportsImages }
     }
 
+    /// Without your endpoints that were just found offline, so a layout doesn't wait for them again on every
+    /// message. When nothing else is left they're tried after all.
+    public func reachable(in connected: [AIModel], needsImages: Bool = false, health: ModelHealthSnapshot, now: Date = Date()) -> [AIModel] {
+        let all = available(in: connected, needsImages: needsImages)
+        let up = all.filter { !$0.isOnOwnEndpoint || !(health.coolingProviders[$0.source].map { $0 > now } ?? false) }
+        return up.isEmpty ? all : up
+    }
+
     /// How the reply should move along this layout.
     public var order: ReplyOrder {
         ReplyOrder(name: name, moveOnAfter: .seconds(max(1, moveOnAfter)), moveOnFailure: moveOnFailure)
@@ -46,6 +54,40 @@ public enum ModelLayouts {
     public static func encode(_ layouts: [ModelLayout]) -> String {
         guard let data = try? JSONEncoder().encode(layouts) else { return "" }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// Layouts in the account's settings (`settings.layouts`), shared with the web. The web's own fields, such as a
+/// layout's icon and instructions, are kept as they are.
+public enum SharedLayouts {
+    public static func layouts(from settings: [String: Any]?) -> [ModelLayout]? {
+        guard let items = settings?["layouts"] as? [[String: Any]] else { return nil }
+        return items.compactMap { item in
+            guard let id = item["id"] as? String, let name = item["name"] as? String, let models = item["models"] as? [String] else { return nil }
+            return ModelLayout(id: id, name: name, models: models, moveOnAfter: (item["moveOnAfter"] as? NSNumber)?.intValue ?? 3,
+                               moveOnFailure: item["fallback"] as? String != "none")
+        }
+    }
+
+    public static func apply(_ layouts: [ModelLayout], to settings: [String: Any]?) -> [String: Any] {
+        var settings = settings ?? [:]
+        let old = settings["layouts"] as? [[String: Any]] ?? []
+        settings["layouts"] = layouts.map { layout -> [String: Any] in
+            var item = old.first { $0["id"] as? String == layout.id }
+                ?? ["id": layout.id, "icon": "layers", "description": "", "mode": "order"]
+            item["name"] = layout.name
+            item["models"] = layout.models
+            item["moveOnAfter"] = layout.moveOnAfter
+            if !layout.moveOnFailure { item["fallback"] = "none" }
+            else if item["fallback"] == nil || item["fallback"] as? String == "none" { item["fallback"] = "layout" }
+            return item
+        }
+        return settings
+    }
+
+    /// The first time both sides have layouts: the account's, then the ones only this iPhone had.
+    public static func merged(_ here: [ModelLayout], into account: [ModelLayout]) -> [ModelLayout] {
+        account + here.filter { layout in !account.contains { $0.id == layout.id } }
     }
 }
 

@@ -5,15 +5,17 @@ import { finishStream, parseLimit, readError as readHttpError, readSSE, upstream
 import { isActiveModel, isExcludedModel, isUnavailableFailure } from './model-status.js';
 import { safeVideoUri, toolBlock } from './tool-inputs.js';
 import { setHealthScope } from './health.js';
-import { AI_PROVIDERS, DEFAULT_PROVIDER_RELAY_URL, EXTRA_PROVIDERS, normalizeKeys, providerEnabled, validAlibabaBase, validRelayUrl } from './provider-config.js';
+import { AI_PROVIDERS, MODEL_SOURCES, DEFAULT_PROVIDER_RELAY_URL, EXTRA_PROVIDERS, normalizeKeys, providerEnabled, validAlibabaBase, validRelayUrl } from './provider-config.js';
 import { createModelRegistry } from './registry.js';
 import { waitFor } from './abort.js';
 import { mergeModelDeclarations } from './model-declarations.js';
 import { classifyFailure } from './recovery.js';
+import { customChat, customTarget, withCustomModels } from './custom-models.js';
 
 const redactProviderMessage = (value,configuration=keys) => {
   let message=String(value || '');
   for(const provider of AI_PROVIDERS)if(configuration[provider])message=message.split(configuration[provider]).join('[redacted]');
+  for(const {key} of configuration.customModels?.endpoints || [])if(key)message=message.split(key).join('[redacted]');
   return message;
 };
 async function readError(response,signal,configuration=keys) {
@@ -56,7 +58,7 @@ async function providerFetch(url,options={}) {
 }
 export function setKeys(next) {
   const clean = normalizeKeys(next);
-  const signature = value => { const {github:_,...config}=value;return JSON.stringify(config); };
+  const signature = value => { const {github:_,customModels:__,...config}=value;return JSON.stringify(config); };
   if (signature(clean) !== signature(keys)) {
     credentialController.abort();credentialController=new AbortController();
     registry?.invalidate(); registry = null; capabilities.clear(); catalogPublished=false; deniedModels.clear(); invalidationTimes.clear(); setHealthScope(null); keyGeneration++;
@@ -91,13 +93,14 @@ const geminiThinks = (name) => /^gemini-(?:[3-9]|2\.5|flash|pro)/i.test(name);
 export const hasGemini = () => Boolean(keys.gemini);
 export const hasOpenRouter = () => Boolean(keys.openrouter);
 /** A saved key is usable only when any required billing opt-in is also enabled. */
-export const hasKey = (provider) => AI_PROVIDERS.includes(provider) && providerEnabled(provider, keys);
+export const hasKey = (provider) => MODEL_SOURCES.includes(provider) && providerEnabled(provider, keys);
 
 export function parseModelId(id) {
   const m = /^([a-z]+):(.+)$/.exec(id || '');
   if (!m) return null;
   const [, provider, name] = m;
-  if (!AI_PROVIDERS.includes(provider)) return null;
+  if (!MODEL_SOURCES.includes(provider)) return null;
+  if (provider === 'custom' && !/^[a-z0-9]{4,32}\/./.test(name)) return null;
   if (provider === 'gemini' && !/^[\w.\-]+$/.test(name)) return null;
   if (provider !== 'gemini' && (!/^[\w.@\-\/:~]+$/.test(name) || name.split('/').some(p => p === '..' || p === '.'))) return null;
   return { provider, name };
@@ -125,6 +128,7 @@ export function resolveCatalog(value,declarations=[],unavailableModels=[]) {
   try {models=mergeModelDeclarations(value.models,declarations,{configuration:keys,providerStatus:value.providerStatus,unavailableModels:[...(value.deniedModelIds || []),...unavailableModels]});}
   catch {models=value.models;}
   models=models.filter(m=>!isExcludedModel(m.id)&&!unavailableModels.includes(m.id));
+  models=withCustomModels(models,keys.customModels,{connected:hasKey,label:prettyModelName});
   const resolved={...value,models};
   capabilities=new Map(models.map(m=>[m.id,m]));catalogPublished=true;
   return resolved;
@@ -495,7 +499,8 @@ export async function openStream({ provider, name }, messages, { instructions, m
   if(capabilities.get(`${provider}:${name}`)?.streaming===false)throw Object.assign(new Error('This model does not support streamed replies.'),{status:'capabilities',code:'unsupported_streaming'});
   if (!parseModelId(`${provider}:${name}`) || !hasKey(provider)) return { ok: false, status: 403, message: 'This provider is not enabled. Review API keys settings.' };
   maxTokens=outputAllowance(capabilities.get(`${provider}:${name}`) || metadata,maxTokens);
-  const opened=await (provider === 'gemini'?openGemini(name, messages, instructions, search, signal, codeExecution, requireSearch, quickReply,maxTokens,onComplete)
+  const opened=await (provider === 'custom'?openCustom(name, messages, instructions, signal,maxTokens,onComplete)
+    :provider === 'gemini'?openGemini(name, messages, instructions, search, signal, codeExecution, requireSearch, quickReply,maxTokens,onComplete)
     :COMPAT[provider]?openCompat(provider, name, messages, instructions, signal, metadata,maxTokens,onComplete)
     :openOpenRouter(name, messages, instructions, signal,maxTokens,onComplete));
   if(signal.aborted)throw Object.assign(new Error('Provider request stopped.'),{name:'AbortError'});
@@ -547,6 +552,25 @@ async function openCompat(provider, name, messages, instructions, signal, metada
   },false,configuration);
   if (!res.ok) return { ok: false, status: res.status, ...(await readError(res,signal,configuration)) };
   return { ok: true, searchEnabled: provider === 'perplexity', events: compatEvents(res.body, signal,onComplete) };
+}
+
+/** A server of yours: the same OpenAI format, at its own address, with a key only if you gave it one. */
+async function openCustom(name, messages, instructions, signal,maxTokens,onComplete) {
+  const configuration=keys, target=customTarget(name,configuration.customModels);
+  if(!target)return {ok:false,status:403,message:'This endpoint was removed.'};
+  const model=capabilities.get(`custom:${name}`);
+  const res=await customChat(target.endpoint,{model:target.model,stream:!model?.whole,messages:[{role:'system',content:instructions},...toCompat(messages,Boolean(model?.vision))],...outputOption('custom',maxTokens)},signal);
+  if(!res.ok)return {ok:false,status:res.status,...(await readError(res,signal,configuration))};
+  return {ok:true,events:model?.whole?wholeEvents(res,signal,onComplete):compatEvents(res.body,signal,onComplete)};
+}
+async function* wholeEvents(res,signal,onComplete) {
+  const d=await waitFor(res.json(),signal), message=d.choices?.[0]?.message || {};
+  onComplete?.();
+  if(message.reasoning_content || message.reasoning)yield {t:'think',text:message.reasoning_content || message.reasoning};
+  const split=thinkSplitter();
+  yield* split(message.content || '');
+  yield* split('',true);
+  if(d.usage)yield {t:'usage',input:d.usage.prompt_tokens || 0,output:d.usage.completion_tokens || 0};
 }
 
 /** Splits streamed text into thinking and answer when a model writes <think>…</think> inline. */
@@ -807,13 +831,13 @@ export async function complete({ provider, name }, prompt, { maxTokens = 256, si
     }
     return (d.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text).join('');
   }
-  const compat = COMPAT[provider];
-  const send = compat ? options => compatFetch(provider, '/chat/completions', options,false,configuration) : options => providerFetch(`${OPENROUTER_BASE}/chat/completions`, options);
+  const compat = COMPAT[provider], own = provider === 'custom' && customTarget(name,configuration.customModels);
+  const send = own ? options => customChat(own.endpoint, JSON.parse(options.body), options.signal) : compat ? options => compatFetch(provider, '/chat/completions', options,false,configuration) : options => providerFetch(`${OPENROUTER_BASE}/chat/completions`, options);
   const res = await send({
     method: 'POST',
     signal,
     headers: { 'content-type': 'application/json', authorization: `Bearer ${compat ? configuration[provider] : configuration.openrouter}` },
-    body: JSON.stringify({ model: name, ...outputOption(provider,maxTokens), messages: [{ role: 'user', content: prompt }] }),
+    body: JSON.stringify({ model: own ? own.model : name, ...outputOption(provider,maxTokens), messages: [{ role: 'user', content: prompt }] }),
   });
   if (!res.ok) {
     if (info) Object.assign(info, { status: res.status, ...(await readError(res,signal,configuration)) });

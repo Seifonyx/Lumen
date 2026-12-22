@@ -3,6 +3,8 @@ import Foundation
 /// Why an attempt failed, and what that says about the model, its provider and the next attempt.
 public enum ReplyFailure: Equatable, Sendable {
     case rateLimited, keyRefused, outOfCredit, retired, overloaded, network, timedOut, empty, rejected, cancelled
+    /// Your own endpoint can't be reached: its server stopped, or its tunnel is down.
+    case offline
 
     public static func classify(_ error: Error) -> ReplyFailure {
         if error is CancellationError { return .cancelled }
@@ -22,6 +24,8 @@ public enum ReplyFailure: Equatable, Sendable {
             case .invalidResponse, .responseTooLarge: return .rejected
             case .unsupportedProvider, .missingSetup: return .keyRefused
             case .noAnswer, .stalled: return .timedOut
+            case .offline: return .offline
+            case .noModelList: return .rejected
             }
         }
         if let error = error as? URLError {
@@ -33,8 +37,8 @@ public enum ReplyFailure: Equatable, Sendable {
         return .network
     }
 
-    /// A refused key or an empty account fails every model of that provider the same way.
-    public var affectsWholeProvider: Bool { self == .keyRefused || self == .outOfCredit }
+    /// A refused key, an empty account or a stopped server fails every model of that provider the same way.
+    public var affectsWholeProvider: Bool { self == .keyRefused || self == .outOfCredit || self == .offline }
 
     /// How long Auto keeps this model at the back of the line afterwards.
     var cooldown: TimeInterval {
@@ -42,6 +46,7 @@ public enum ReplyFailure: Equatable, Sendable {
         case .rateLimited: 45
         case .keyRefused, .outOfCredit: 600
         case .retired: 6 * 3600
+        case .offline: 120
         case .overloaded, .network, .timedOut, .empty: 90
         case .rejected, .cancelled: 0
         }
@@ -69,7 +74,7 @@ public struct ModelHealthSnapshot: Sendable, Equatable {
     public static let empty = ModelHealthSnapshot()
 
     public func isCooling(_ model: AIModel, at now: Date = Date()) -> Bool {
-        (coolingModels[model.key].map { $0 > now } ?? false) || (coolingProviders[model.providerId].map { $0 > now } ?? false)
+        (coolingModels[model.key].map { $0 > now } ?? false) || (coolingProviders[model.source].map { $0 > now } ?? false)
     }
     /// Seconds to the first word: measured here, else the provider's typical time.
     public func expectedFirstToken(_ model: AIModel) -> Double {
@@ -148,17 +153,18 @@ public struct FileModelHealthStore: ModelHealthStore {
 
     public func noteSuccess(_ model: AIModel, at now: Date = Date()) {
         coolingModels[model.key] = nil
-        coolingProviders[model.providerId] = nil
+        coolingProviders[model.source] = nil
         if unavailable.removeValue(forKey: model.key) != nil { save() }
         noteOutcome(model, ok: true, at: now)
     }
 
     public func noteFailure(_ model: AIModel, _ failure: ReplyFailure, at now: Date = Date()) {
         if failure.cooldown > 0 {
-            let until = now.addingTimeInterval(failure.cooldown)
-            if failure.affectsWholeProvider { coolingProviders[model.providerId] = until } else { coolingModels[model.key] = until }
+            // Whatever is wrong with your own server is fixed as soon as you fix it there.
+            let until = now.addingTimeInterval(model.isOnOwnEndpoint ? min(failure.cooldown, ReplyFailure.offline.cooldown) : failure.cooldown)
+            if failure.affectsWholeProvider { coolingProviders[model.source] = until } else { coolingModels[model.key] = until }
         }
-        if failure == .retired {
+        if failure == .retired && !model.isOnOwnEndpoint {
             unavailable[model.key] = now
             if unavailable.count > 300 {
                 for key in unavailable.sorted(by: { $0.value < $1.value }).prefix(unavailable.count - 300).map(\.key) { unavailable[key] = nil }

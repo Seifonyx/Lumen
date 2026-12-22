@@ -66,6 +66,7 @@ public enum WebChatCodec {
             message.route = fields["route"] as? String
             message.thinking = fields["thinking"] as? String
             message.imagePrompt = fields["imagePrompt"] as? String
+            message.notices = fields["notices"] as? [String]
             message.knowledgeSources = KnowledgeSource.web(fields["knowledgeSources"])
             let sources = (fields["sources"] as? [[String: Any]])?.compactMap { item -> WebSource? in
                 guard let url = item["url"] as? String, url.hasPrefix("http") else { return nil }
@@ -145,6 +146,7 @@ public enum WebChatCodec {
             if let route = message.route { fields["route"] = route }
             if let thinking = message.thinking, !thinking.isEmpty { fields["thinking"] = String(thinking.prefix(60_000)) }
             if message.deepResearch == true { fields["deepResearch"] = true }
+            if let notices = message.notices, !notices.isEmpty { fields["notices"] = notices }
             if let prompt = message.imagePrompt { fields["imagePrompt"] = String(prompt.prefix(1000)) }
             if let sources = message.knowledgeSources, !sources.isEmpty { fields["knowledgeSources"] = sources.prefix(6).map(\.webFields) }
             if let research = message.research {

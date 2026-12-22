@@ -1,9 +1,12 @@
 {
-  "title": "Tables · 0.11.2",
-  "description": "Tables with long text are laid out properly.",
+  "title": "Your own models · 0.12.0",
+  "description": "Use Ollama, LM Studio, vLLM or a notebook as a provider.",
   "notes": [
-    "A long cell wraps inside its own row, and the row grows to fit it, instead of spilling over the rows below.",
-    "Each column is as wide as its text needs. Narrow tables span the reply; wide ones scroll sideways.",
-    "A long column heading wraps onto two lines instead of widening its column."
+    "Settings › Providers has Custom endpoints: add a server's address, test it, and pick its models. Change the address any time; its models and layouts stay.",
+    "Add any OpenRouter model by its ID.",
+    "Uncensored models are labelled in the model list, and Auto never picks them. They answer only when you choose them or a layout that has them.",
+    "An endpoint that's offline is noticed in about 4 seconds and skipped for 2 minutes, so a layout moves on quickly.",
+    "Layouts sync with the web.",
+    "When a web search or a video can't be used, the reply says so in one line."
   ]
 }

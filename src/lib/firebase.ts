@@ -190,6 +190,8 @@ export interface ApiKeys {
   cloudflareAccountId?: string;
   alibabaBaseUrl?: string;
   providerRelayUrl?: string;
+  /** Your own servers (with their keys) and the models you added; the account document's `customModels`. */
+  customModels?: import('../types').CustomModels;
 }
 
 const keysDoc = (uid: string) => doc(db, 'modelRouter', uid);
@@ -316,12 +318,12 @@ export function savedAccount(uid: string): { keys: ApiKeys; settings: Record<str
   if (isPreviewUser(uid)) return null;
   const d = localAccount(uid);
   if (!d) return null;
-  return { keys: normalizeKeys({ ...d.providerConnections, gemini: d.geminiKey || '', openrouter: d.openrouterKey || '', groq: d.groqKey || '', cerebras: d.cerebrasKey || '', github: d.githubKey || '' }) as unknown as ApiKeys, settings: d.settings || null };
+  return { keys: normalizeKeys({ ...d.providerConnections, customModels: d.customModels, gemini: d.geminiKey || '', openrouter: d.openrouterKey || '', groq: d.groqKey || '', cerebras: d.cerebrasKey || '', github: d.githubKey || '' }) as unknown as ApiKeys, settings: d.settings || null };
 }
 
 export async function loadKeys(uid: string): Promise<ApiKeys> {
   const d = await readAccount(uid);
-  return normalizeKeys({ ...d.providerConnections, gemini: d.geminiKey || '', openrouter: d.openrouterKey || '', groq: d.groqKey || '', cerebras: d.cerebrasKey || '', github: d.githubKey || '' }) as unknown as ApiKeys;
+  return normalizeKeys({ ...d.providerConnections, customModels: d.customModels, gemini: d.geminiKey || '', openrouter: d.openrouterKey || '', groq: d.groqKey || '', cerebras: d.cerebrasKey || '', github: d.githubKey || '' }) as unknown as ApiKeys;
 }
 
 /** Settings shared across devices (model list, instructions, appearance). */

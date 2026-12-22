@@ -2832,6 +2832,27 @@ input, textarea { caret-color: var(--text); }
 .provider-connection summary:hover, .provider-relay summary:hover { background: var(--surface-2); }
 .provider-relay { margin-top: 0; padding: 0; overflow: hidden; }
 .provider-relay .provider-connection-body { padding-top: 2px; }
+/* Your own endpoints and models added by ID (components/CustomModels.tsx). */
+.custom-endpoints { display: grid; gap: 10px; margin-top: 20px; min-width: 0; }
+.custom-head, .custom-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; min-width: 0; }
+.custom-head h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+.custom-endpoints .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
+.custom-endpoints summary::before { display: none !important; }
+.custom-endpoints .provider-name { flex: 1; text-align: start; }
+.custom-endpoint { padding-top: 14px; }
+.custom-models { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.custom-models:empty { display: none; }
+.custom-models code { overflow-wrap: anywhere; min-width: 0; font-size: .8125rem; }
+.custom-abilities { display: flex; flex-wrap: wrap; gap: 2px 18px; padding-inline-start: 28px; color: var(--muted); }
+.custom-row + .custom-abilities { padding-inline-start: 0; }
+.custom-flag { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; min-width: 0; font-size: .875rem; cursor: pointer; }
+.custom-flag input[type=checkbox] { width: 18px; height: 18px; flex: none; accent-color: currentColor; }
+.custom-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.custom-flag input[type=number] { width: 96px; min-height: 36px; font-size: 16px; }
+.custom-add, .custom-test { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.custom-add input { flex: 1 1 200px; min-width: 0; min-height: 44px; font-size: 16px; }
+.custom-test [role=status] { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: .875rem; }
+.custom-ok { color: var(--muted); }
 .provider-retired { margin: 0; padding: 0 2px; border: 0; display: block; color: var(--text-3); }
 .provider-retired .link-btn { display: inline-flex; vertical-align: baseline; }
 .settings-actions { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 12px 0; background: var(--bg); box-shadow: 0 -12px 12px -4px var(--bg); }

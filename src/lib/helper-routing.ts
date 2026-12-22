@@ -10,6 +10,8 @@ export interface HelperRoutingOptions {
   outputTokens?: number;
   text?: string;
   preferred?: string;
+  /** The layout's own models, which may be uncensored. */
+  chosen?: string[];
   priority?: Settings['routingPreference'];
   blocked: (id: string) => boolean;
   left: (id: string) => number | null;
@@ -33,7 +35,7 @@ export function helperModels(catalog: ModelInfo[], settings: HelperRoutingSettin
   const input: RouteInput = {
     selected: AUTO, enabled, catalog, text, streaming:false,files: [], conversationTokens: tokens, search: false,
     blocked: () => false, left: id => remaining.get(id) ?? null,
-    excluded: settings.autoExcluded, preferProvider: settings.autoPreferProvider,
+    chosen: options.chosen, excluded: settings.autoExcluded, preferProvider: settings.autoPreferProvider,
     preference: options.priority ?? settings.routingPreference,
   };
   const plan = planRoute(input);

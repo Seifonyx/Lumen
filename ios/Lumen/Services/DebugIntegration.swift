@@ -31,7 +31,7 @@ import LumenCore
             UserDefaults(suiteName: "lumen.integration")?.removePersistentDomain(forName: "lumen.integration")
             UserDefaults.standard.removeObject(forKey: "lumen.autoModel")
             UserDefaults.standard.removeObject(forKey: "lumen.activeLayout")
-            UserDefaults.standard.removeObject(forKey: "lumen.layoutsJSON")
+            for key in ["lumen.layoutsJSON", "lumen.layoutsPending", "lumen.layoutsAccount"] { UserDefaults.standard.removeObject(forKey: key) }
             UserDefaults.standard.removeObject(forKey: "lumen.favouriteModels")
             UserDefaults.standard.removeObject(forKey: "lumen.recentModels")
             UserDefaults.standard.removeObject(forKey: "lumen.replyNotifications")

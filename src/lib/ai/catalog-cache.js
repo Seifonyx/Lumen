@@ -3,7 +3,8 @@ import { normalizeKeys } from './provider-config.js';
 // High-entropy provider secrets are hashed only to bind metadata to an exact
 // configuration. Neither credentials nor the hash input are persisted here.
 export async function catalogScope(account, keys) {
-  const {github:_,...providers}=normalizeKeys(keys);
+  // Your own endpoints are an overlay on the providers' lists, not part of their scope.
+  const {github:_,customModels:__,...providers}=normalizeKeys(keys);
   const bytes=new TextEncoder().encode(JSON.stringify([account,providers]));
   const digest=await globalThis.crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');

@@ -1,6 +1,7 @@
 import type { ModelInfo } from '../types';
 import type { Layout } from './layouts';
 import type { TaskProfile } from './layout-builder';
+import { isOffline } from './ai/health.js';
 import { modelRequirementsProblem } from './ai/eligibility.js';
 import { AUTO,planRoute,type RouteInput,type RoutePlan } from './routing';
 
@@ -32,7 +33,9 @@ export function planLayout(layout:Layout,input:RouteInput,automaticSwitching:boo
   if(!inside.length&&!outside.length)return failure(`No compatible assigned model is available. ${policy.switching?'Edit the model assignments or reconnect their providers.':disabled}`);
   const common={...input,preference:layout.priority || input.preference,allowFallback:policy.switching,preserveOrder:layout.mode==='order',disabledFallbackHint:disabled,
     unavailable:[...(input.unavailable || []),...layout.models.filter(id=>!allowed(id))]};
-  const primary=planRoute({...common,selected:layout.mode==='auto'?AUTO:layout.models[0],enabled:inside});
+  // An endpoint just found offline isn't waited for again while another model can answer.
+  const first=policy.switching&&isOffline(layout.models[0])?inside.find(id=>!isOffline(id)) || layout.models[0]:layout.models[0];
+  const primary=planRoute({...common,selected:layout.mode==='auto'?AUTO:first,enabled:inside,chosen:layout.models});
   const backup=outside.length?planRoute({...common,selected:AUTO,enabled:outside}):null;
   const next=backup?.model?[backup.model,...backup.fallbacks]:[];
   if(!primary.model) {

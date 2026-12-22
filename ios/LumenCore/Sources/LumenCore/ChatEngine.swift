@@ -604,7 +604,7 @@ public struct HistoryLoadTicket: Sendable {
                 if let helper {
                     brief = await runResearch(messages: request, helper: helper, replyID: replyID, ticket: ticket,
                                               chatID: chatID, account: account)
-                }
+                } else { note(Self.skippedResearch, on: replyID) }
                 prepared = (brief ?? request, .none)
             } else {
                 prepared = await prepareTools(messages: request, model: model, replyID: replyID, ticket: ticket,
@@ -744,7 +744,7 @@ public struct HistoryLoadTicket: Sendable {
         }
         // Plain loops, not closures: the release compiler treats closures over these locals as sending them.
         func usable(_ attempt: ReplyAttempt) -> Bool {
-            if deadProviders.contains(attempt.model.providerId) { return false }
+            if deadProviders.contains(attempt.model.source) { return false }
             for failure in failures where failure.model == attempt.model { return false }
             return true
         }
@@ -757,12 +757,12 @@ public struct HistoryLoadTicket: Sendable {
         }
         /// A free backup from a provider not already running, for racing a slow start.
         func launchHedge() {
-            let busy = Set(running.values.map(\.attempt.model.providerId))
+            let busy = Set(running.values.map(\.attempt.model.source))
             guard launched < timings.maxAttempts else { return }
             var pick: Int?
             for index in queue.indices {
                 let candidate = queue[index]
-                if usable(candidate) && candidate.model.isFree && !busy.contains(candidate.model.providerId) { pick = index; break }
+                if usable(candidate) && candidate.model.isFree && !busy.contains(candidate.model.source) { pick = index; break }
             }
             guard let index = pick else { return }
             let attempt = queue.remove(at: index)
@@ -783,8 +783,8 @@ public struct HistoryLoadTicket: Sendable {
             Diagnostics.log(.reply, "attempt_failed", ["reply": reply, "model": run.attempt.model.key, "kind": "\(kind)",
                                                       "error": Diagnostics.kind(error), "afterMs": clock.now - run.started], level: .warning)
             failures.append((run.attempt.model, error))
-            if kind.affectsWholeProvider { deadProviders.insert(run.attempt.model.providerId) }
-            for (other, sibling) in running where kind.affectsWholeProvider && sibling.attempt.model.providerId == run.attempt.model.providerId {
+            if kind.affectsWholeProvider { deadProviders.insert(run.attempt.model.source) }
+            for (other, sibling) in running where kind.affectsWholeProvider && sibling.attempt.model.source == run.attempt.model.source {
                 sibling.task.cancel()
                 running[other] = nil
             }
@@ -890,7 +890,7 @@ public struct HistoryLoadTicket: Sendable {
                 if winner == nil {
                     for (id, run) in running where now >= run.deadline {
                         run.task.cancel()
-                        failBeforeAnswer(id, ProviderRequestError.noAnswer(run.attempt.model.provider?.name ?? run.attempt.model.providerId))
+                        failBeforeAnswer(id, ProviderRequestError.noAnswer(run.attempt.model.providerName))
                     }
                     if outcome == nil, order != nil {
                         // A layout: when the newest model hasn't started after the wait, the next one joins in.
@@ -906,7 +906,7 @@ public struct HistoryLoadTicket: Sendable {
                     }
                     if outcome == nil, auto, now - start >= timings.noAnswerBudget { outcome = .failure(failureMessage()) }
                 } else if now - lastProgress >= timings.stall, let run = running.values.first {
-                    outcome = .failure(ProviderRequestError.stalled(run.attempt.model.provider?.name ?? run.attempt.model.providerId).localizedDescription)
+                    outcome = .failure(ProviderRequestError.stalled(run.attempt.model.providerName).localizedDescription)
                 }
             }
             if outcome != nil { break }
@@ -928,6 +928,15 @@ public struct HistoryLoadTicket: Sendable {
     }
 
     // MARK: Built-in tools
+
+    static let skippedSearch = "Answered without searching the web. That needs a Gemini key in Settings › Providers."
+    static let skippedVideo = "Answered without watching the video. That needs a Gemini key in Settings › Providers."
+    static let skippedResearch = "Answered without researching the web. That needs a Gemini key in Settings › Providers."
+
+    private func note(_ text: String, on replyID: String) {
+        guard let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
+        currentConversation.messages[i].notices = [text]
+    }
 
     /// What the latest message needs before the model answers, done without asking: pages it links are read,
     /// a YouTube video it links is watched, and a question about the present is searched. A Gemini model does
@@ -951,6 +960,7 @@ public struct HistoryLoadTicket: Sendable {
             currentConversation.messages[i].activity = activity
         }
         let helper = model.isGemini ? nil : webHelper?()
+        if !model.isGemini && helper == nil && (search || video != nil) { note(video != nil ? Self.skippedVideo : Self.skippedSearch, on: replyID) }
 
         if !pages.isEmpty {
             show(.reading)
@@ -1112,7 +1122,7 @@ public struct HistoryLoadTicket: Sendable {
             }
             group.addTask {
                 try await Task.sleep(for: limit)
-                throw ProviderRequestError.noAnswer(attempt.model.provider?.name ?? attempt.model.providerId)
+                throw ProviderRequestError.noAnswer(attempt.model.providerName)
             }
             defer { group.cancelAll() }
             guard let first = try await group.next() else { throw ProviderRequestError.emptyResponse }

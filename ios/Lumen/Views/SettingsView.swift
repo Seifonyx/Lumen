@@ -121,6 +121,20 @@ struct ProvidersView: View {
                 Section("Connected") { ForEach(connectedProviders) { providerRow($0) } }
             }
             Section {
+                ForEach(connections.custom.endpoints) { endpoint in
+                    NavigationLink { EndpointView(endpoint: endpoint, connections: connections) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(endpoint.name)
+                            Text(URL(string: endpoint.baseURL)?.host ?? endpoint.baseURL)
+                                .font(.caption).foregroundStyle(LumenPalette.muted).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    .accessibilityIdentifier("endpoint-" + endpoint.id)
+                }
+                NavigationLink { EndpointView(endpoint: nil, connections: connections) } label: { Label("Add an endpoint", systemImage: "plus") }
+                    .accessibilityIdentifier("addEndpoint")
+            } header: { Text("Custom endpoints") } footer: { Text("Ollama, LM Studio, vLLM or any server that speaks the OpenAI format.") }
+            Section {
                 ForEach(AIProviderID.allCases.filter { $0.freeTier && !connections.connected.contains($0.rawValue) }) { providerRow($0) }
             } header: { Text("Free to start") } footer: { Text("Each has a free plan or free models.") }
             Section {
@@ -209,6 +223,7 @@ private struct ProviderConnectionView: View {
                     .font(.footnote)
             }
             if connections.connected.contains(provider.rawValue) {
+                if provider == .openrouter { OpenRouterModelsSection(connections: connections) }
                 Section {
                     LabeledContent("Available models", value: String(connections.models.filter { $0.providerId == provider.rawValue }.count))
                     Button("Remove saved key", role: .destructive) { removeConfirmation = true }

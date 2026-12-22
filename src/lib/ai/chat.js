@@ -11,6 +11,7 @@ import { requestTokens } from './context-budget.js';
 import { attachmentNeeds, modelProblem,modelRequirementsProblem } from './eligibility.js';
 import { estimatedCost } from './preferences.js';
 import { waitFor } from './abort.js';
+import { isCustomId, sourceOf } from './custom-models.js';
 import { classifyFailure,recoveryDecision } from './recovery.js';
 export { waitFor } from './abort.js';
 
@@ -106,7 +107,7 @@ export async function* runChat({ model, fallbacks = [], messages, options = {} }
     if(classified.refreshMetadata && !metadataInvalidated.has(classified.provider)) {metadataInvalidated.add(classified.provider);invalidateModelMetadata(id);}
     return recoveryDecision(classified,{
       remainingAttempts:MAX_ATTEMPTS-attempts,remainingMs:(answered?timeouts.totalMs:timeouts.noAnswerMs)-(Date.now()-started),
-      canFallback:queue.slice(queue.indexOf(id)+1).some(next=>!deadProviders.has(next.split(':')[0])),visibleOutput,
+      canFallback:queue.slice(queue.indexOf(id)+1).some(next=>!deadProviders.has(sourceOf(next))),visibleOutput,
     });
   };
 
@@ -123,7 +124,7 @@ export async function* runChat({ model, fallbacks = [], messages, options = {} }
       continue;
     }
     // A rejected key fails every model that uses it, so don't try them one by one.
-    if (deadProviders.has(target.provider)) continue;
+    if (deadProviders.has(sourceOf(id))) continue;
     if (attempts++ >= MAX_ATTEMPTS || Date.now() - started >= (answered ? timeouts.totalMs : timeouts.noAnswerMs)) break;
     yield { t: 'attempt', id, number: attempts };
     if (signal.aborted) return;
@@ -185,8 +186,8 @@ export async function* runChat({ model, fallbacks = [], messages, options = {} }
         failures.push({ id, status: opened.status, message: opened.message });
         const decision=decisionFor(opened,id);
         if(decision.penalizeHealth)noteFailure(id, opened.status, opened.message,observationScope);
-        if (isUnavailableFailure(opened.status, opened.message)) yield { t: 'unavailable', id, reason: String(opened.message || '').slice(0, 140) };
-        if(decision.skipProvider)deadProviders.add(target.provider);
+        if (!isCustomId(id) && isUnavailableFailure(opened.status, opened.message)) yield { t: 'unavailable', id, reason: String(opened.message || '').slice(0, 140) };
+        if(decision.skipProvider)deadProviders.add(sourceOf(id));
         if (opened.limit) yield { t: 'limit', id, ...opened.limit };
         if(decision.action==='stop')break;
         continue;
@@ -280,10 +281,10 @@ export async function* runChat({ model, fallbacks = [], messages, options = {} }
         failures.push(failedEarly);
         const decision=decisionFor(failedEarly,id);
         if(decision.penalizeHealth)noteFailure(id, failedEarly.status, failedEarly.message,observationScope);
-        if (isUnavailableFailure(failedEarly.status, failedEarly.message)) yield { t: 'unavailable', id, reason: String(failedEarly.message || '').slice(0, 140) };
+        if (!isCustomId(id) && isUnavailableFailure(failedEarly.status, failedEarly.message)) yield { t: 'unavailable', id, reason: String(failedEarly.message || '').slice(0, 140) };
         // Throw away the failed model's partial thinking before the next model starts.
         if (thought) yield { t: 'discard' };
-        if(decision.skipProvider)deadProviders.add(target.provider);
+        if(decision.skipProvider)deadProviders.add(sourceOf(id));
         if(decision.action==='stop')break;
         continue;
       }

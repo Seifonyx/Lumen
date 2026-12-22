@@ -35,6 +35,9 @@ import LumenCore
         var chatID: String { switch self { case .deletion(let id), .metadata(let id, _): id; case .append(let chat, _): chat.id } }
     }
     var receiveKeys: ((String, [String: String]) -> Void)?
+    /// Your endpoints and models as the account has them (`customModels`).
+    var receiveCustom: ((String, [String: Any]?) -> Void)?
+    var customSaved: ((String, CustomModels) -> Void)?
 
     init(engine: ChatEngine, db: Firestore = Firestore.firestore()) {
         self.engine = engine
@@ -126,11 +129,19 @@ import LumenCore
             let settings = snapshot.data()?["settings"] as? [String: Any]
             let sections = SectionCodec.sections(from: snapshot.data()?["nativeSections"])
             let confirmed = !snapshot.metadata.isFromCache
+            // This iPhone's own change on its way up isn't news from the account.
+            let settled = confirmed && !snapshot.metadata.hasPendingWrites
+            let custom = Self.data(snapshot.data()?[CustomModels.field])
+            let layouts = SharedLayouts.layouts(from: settings)
             let projects = ProjectSettings.projects(from: settings)
             let personalization = Personalization(settings: settings)
             Task { @MainActor [weak self] in
                 guard let self, self.epoch == ticket else { return }
                 self.projects = projects
+                if settled {
+                    self.receiveCustom?(userID, custom.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] })
+                    self.receiveLayouts(layouts, userID: userID)
+                }
                 if let sections { self.engine.applyRemoteSections(sections) }
                 // Sections made on this iPhone before the account had any are sent up once the server confirms none.
                 else if confirmed, !self.engine.sections.isEmpty { self.saveSections(self.engine.sections) }
@@ -178,6 +189,7 @@ import LumenCore
         guard accountID != nil else { return }
         errorMessage = nil
         retryTask?.cancel(); retryTask = nil; retryState.reset()
+        if UserDefaults.standard.bool(forKey: Self.layoutsPendingKey), UserDefaults.standard.string(forKey: Self.layoutsAccountKey) == accountID { saveLayouts() }
         schedule()
         if engine.currentConversation.historyLoaded == false { Task { await loadMessages(chatID: engine.currentConversation.id) } }
     }
@@ -524,6 +536,60 @@ extension CloudChatSync {
             .setData(["nativeSections": SectionCodec.fields(sections)], mergeFields: ["nativeSections"]) { error in
                 if let error { Diagnostics.log(.sync, "sections_failed", ["error": Diagnostics.kind(error)], level: .warning) }
             }
+    }
+
+    /// Plain data crosses from the listener to the main actor; a dictionary of anything can't.
+    private nonisolated static func data(_ fields: Any?) -> Data? {
+        guard let fields = fields as? [String: Any], JSONSerialization.isValidJSONObject(fields) else { return nil }
+        return try? JSONSerialization.data(withJSONObject: fields)
+    }
+
+    /// Saves your endpoints (with their keys, beside every other provider's) and the models you added.
+    func saveCustom(_ custom: CustomModels) {
+        guard let accountID else { return }
+        db.collection("modelRouter").document(accountID)
+            .setData([CustomModels.field: custom.fields(withKeys: true)], mergeFields: [CustomModels.field]) { [weak self] error in
+                if let error { Diagnostics.log(.sync, "custom_failed", ["error": Diagnostics.kind(error)], level: .warning); return }
+                Task { @MainActor [weak self] in self?.customSaved?(accountID, custom) }
+            }
+    }
+
+    // MARK: Layouts
+
+    private static let layoutsKey = "lumen.layoutsJSON"
+    /// Layouts changed here and not yet saved to the account.
+    private static let layoutsPendingKey = "lumen.layoutsPending"
+    /// The account these layouts were last shared with.
+    private static let layoutsAccountKey = "lumen.layoutsAccount"
+
+    private func receiveLayouts(_ remote: [ModelLayout]?, userID: String) {
+        let defaults = UserDefaults.standard
+        let here = ModelLayouts.decode(defaults.string(forKey: Self.layoutsKey) ?? "")
+        let owner = defaults.string(forKey: Self.layoutsAccountKey)
+        if owner == userID, defaults.bool(forKey: Self.layoutsPendingKey) { saveLayouts(); return }
+        // The first time, the layouts already on this iPhone join the account's. Another account's never do.
+        let next = owner == nil ? SharedLayouts.merged(here, into: remote ?? []) : remote ?? (owner == userID ? here : [])
+        if owner != userID { defaults.set(false, forKey: Self.layoutsPendingKey) }
+        defaults.set(userID, forKey: Self.layoutsAccountKey)
+        if next != here { defaults.set(ModelLayouts.encode(next), forKey: Self.layoutsKey) }
+        if next != remote ?? [] { saveLayouts() }
+    }
+
+    /// Saves this iPhone's layouts with the account. One made offline waits, and is saved at the next connection.
+    func saveLayouts() {
+        let defaults = UserDefaults.standard
+        defaults.set(true, forKey: Self.layoutsPendingKey)
+        guard accountID != nil else { return }
+        let text = defaults.string(forKey: Self.layoutsKey) ?? ""
+        let layouts = ModelLayouts.decode(text)
+        let ticket = epoch
+        Task {
+            do {
+                try await updateSettings { SharedLayouts.apply(layouts, to: $0) }
+                guard epoch == ticket, defaults.string(forKey: Self.layoutsKey) ?? "" == text else { return }
+                defaults.set(false, forKey: Self.layoutsPendingKey)
+            } catch { Diagnostics.log(.sync, "layouts_failed", ["error": Diagnostics.kind(error)], level: .warning) }
+        }
     }
 
     func savePersonalization(_ value: Personalization) async throws {

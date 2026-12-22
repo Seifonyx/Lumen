@@ -48,7 +48,16 @@ public struct FileModelCatalogCache: ModelCatalogCache {
 }
 
 @MainActor @Observable public final class ProviderConnections {
+    /// Every model, with yours: `listed` as the providers gave it, then `custom` applied.
     public private(set) var models: [AIModel] = []
+    @ObservationIgnored private var listed: [AIModel] = []
+    /// Your endpoints and the models you added or marked, with the endpoints' keys.
+    public private(set) var custom = CustomModels()
+    /// Changed here and not yet saved to the account: this iPhone's version wins until it is.
+    @ObservationIgnored private var customPending = false
+    @ObservationIgnored private let customStore: (any CustomModelsStore)?
+    /// Called to save your endpoints and models with the account.
+    @ObservationIgnored public var onCustomChanged: ((CustomModels) -> Void)?
     /// The models that can answer now (connected, with a key): kept up to date so screens never work it out per draw.
     public private(set) var usableModels: [AIModel] = []
     @ObservationIgnored private var usableKeys: Set<String> = []
@@ -67,14 +76,17 @@ public struct FileModelCatalogCache: ModelCatalogCache {
     /// Called when a provider's key changes, so Auto gives it another chance at once.
     @ObservationIgnored public var onKeyChanged: ((String) -> Void)?
 
-    public init(keyStore: any ProviderKeyStore, catalog: any ModelCatalogClient = ProviderCatalog(), cache: (any ModelCatalogCache)? = nil) {
+    public init(keyStore: any ProviderKeyStore, catalog: any ModelCatalogClient = ProviderCatalog(), cache: (any ModelCatalogCache)? = nil, customStore: (any CustomModelsStore)? = nil) {
         self.keyStore = keyStore
+        self.customStore = customStore
         self.catalog = catalog
         self.cache = cache
     }
 
     public func key(for model: AIModel?) -> String? {
         guard let model, usableKeys.contains(model.key) else { return nil }
+        // Your own server may need no key: an empty one is still an answer.
+        if model.isOnOwnEndpoint { return custom.endpoints.first { $0.id + "/" == model.id.prefix($0.id.count + 1) }?.key }
         return credentials[model.providerId]?.key
     }
     /// A model by its ID (and provider, when known), without searching the whole list.
@@ -85,7 +97,8 @@ public struct FileModelCatalogCache: ModelCatalogCache {
 
     /// Call after any change to models, connected or credentials.
     private func reindex() {
-        usableModels = models.filter { connected.contains($0.providerId) && credentials[$0.providerId] != nil }
+        models = custom.applied(to: listed, connected: connected)
+        usableModels = models.filter { $0.isOnOwnEndpoint || connected.contains($0.providerId) && credentials[$0.providerId] != nil }
         usableKeys = Set(usableModels.map(\.key))
         var index: [String: AIModel] = [:]
         for model in models {
@@ -103,7 +116,7 @@ public struct FileModelCatalogCache: ModelCatalogCache {
         cacheSave = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(800))
             guard !Task.isCancelled, let self else { return }
-            let models = self.models
+            let models = self.listed
             await Task.detached(priority: .utility) { cache.save(models, accountID: account) }.value
         }
     }
@@ -114,7 +127,7 @@ public struct FileModelCatalogCache: ModelCatalogCache {
     public func activateAccount(to id: String) {
         epoch = UUID()
         accountID = id
-        credentials = [:]; models = []; connected = []; loading = []; errors = [:]; operations = [:]
+        credentials = [:]; listed = []; models = []; custom = CustomModels(); customPending = false; connected = []; loading = []; errors = [:]; operations = [:]
         let started = ContinuousClock.now
         let saved = keyStore.savedProviderIDs(accountID: id)
         for provider in AIProviderID.allCases {
@@ -131,9 +144,10 @@ public struct FileModelCatalogCache: ModelCatalogCache {
         // Last time's models, so Auto works before the providers answer. A refresh replaces them.
         let keysRead = ContinuousClock.now
         if let cached = cache?.load(accountID: id) {
-            models = ModelLineup.current(cached.filter { credentials[$0.providerId] != nil })
-            connected = Set(models.map(\.providerId))
+            listed = ModelLineup.current(cached.filter { credentials[$0.providerId] != nil })
+            connected = Set(listed.map(\.providerId))
         }
+        loadCustom()
         reindex()
         Diagnostics.log(.catalog, "account_loaded", ["keys": credentials.count, "cachedModels": models.count,
                                                     "keychainMs": keysRead - started, "cacheMs": ContinuousClock.now - keysRead])
@@ -214,9 +228,9 @@ public struct FileModelCatalogCache: ModelCatalogCache {
             }
             credentials[id] = credential
             connected.insert(id)
-            var next = models.filter { $0.providerId != id }
+            var next = listed.filter { $0.providerId != id }
             next.append(contentsOf: available)
-            models = next
+            listed = next
             reindex()
             saveCacheSoon()
             Diagnostics.log(.catalog, "provider_ready", ["provider": id, "models": available.count, "ms": ContinuousClock.now - started])
@@ -227,10 +241,96 @@ public struct FileModelCatalogCache: ModelCatalogCache {
             // A refused key can't answer either: drop last time's models. A network failure keeps them.
             if case .keyRefused = ReplyFailure.classify(error), credentials[id] == credential {
                 connected.remove(id)
-                models.removeAll { $0.providerId == id }
+                listed.removeAll { $0.providerId == id }
                 reindex()
             }
         }
+    }
+
+    // MARK: Your endpoints and models
+
+    private static func slot(_ endpoint: String) -> String { "custom." + endpoint }
+
+    private func loadCustom() {
+        guard let data = customStore?.load(accountID: accountID),
+              let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        custom = CustomModels(fields: saved)
+        customPending = saved["pending"] as? Bool ?? false
+        for index in custom.endpoints.indices {
+            let id = custom.endpoints[index].id
+            custom.endpoints[index].key = (try? keyStore.key(providerID: Self.slot(id), accountID: accountID)) ?? ""
+        }
+    }
+
+    private func keepCustom() {
+        var fields = custom.fields(withKeys: false)
+        fields["pending"] = customPending
+        if let data = try? JSONSerialization.data(withJSONObject: fields) { customStore?.save(data, accountID: accountID) }
+    }
+
+    private func adopt(_ next: CustomModels) {
+        let old = custom
+        for endpoint in next.endpoints {
+            let before = old.endpoints.first { $0.id == endpoint.id }
+            guard before?.key != endpoint.key || before?.baseURL != endpoint.baseURL else { continue }
+            if before?.key != endpoint.key {
+                do { try keyStore.setKey(endpoint.key.isEmpty ? nil : endpoint.key, providerID: Self.slot(endpoint.id), accountID: accountID) }
+                catch { Diagnostics.log(.catalog, "keychain_failed", ["provider": "custom"], level: .error) }
+            }
+            // A new address or key gets another chance at once.
+            onKeyChanged?(AIProviderID.custom.rawValue + ":" + endpoint.id)
+        }
+        for endpoint in old.endpoints where !next.endpoints.contains(where: { $0.id == endpoint.id }) {
+            try? keyStore.setKey(nil, providerID: Self.slot(endpoint.id), accountID: accountID)
+        }
+        custom = next
+        reindex()
+    }
+
+    /// Saves a change made on this iPhone, here and with the account.
+    public func updateCustom(_ change: (inout CustomModels) -> Void) {
+        var next = custom
+        change(&next)
+        guard next != custom else { return }
+        adopt(next)
+        customPending = accountID != "device"
+        keepCustom()
+        Diagnostics.log(.catalog, "custom_saved", ["endpoints": custom.endpoints.count, "models": custom.models.count])
+        if customPending { onCustomChanged?(custom) }
+    }
+
+    /// Marks a model as uncensored or not, wherever it comes from.
+    public func setUncensored(_ value: Bool, for model: AIModel) {
+        updateCustom { custom in
+            if model.isOnOwnEndpoint {
+                for e in custom.endpoints.indices {
+                    for m in custom.endpoints[e].models.indices where custom.endpoints[e].id + "/" + custom.endpoints[e].models[m].id == model.id {
+                        custom.endpoints[e].models[m].uncensored = value
+                    }
+                }
+            } else {
+                var mark = custom.models[model.key] ?? { var new = CustomModel(id: model.id); new.markOnly = true; return new }()
+                mark.uncensored = value
+                custom.models[model.key] = mark
+            }
+        }
+    }
+
+    /// The account's copy, nil when it has none. A change still waiting to be saved from here goes first.
+    public func receiveCustom(_ fields: [String: Any]?) {
+        if customPending || fields == nil && !custom.isEmpty { onCustomChanged?(custom); return }
+        guard let fields else { return }
+        let next = CustomModels(fields: fields)
+        guard next != custom else { return }
+        adopt(next)
+        keepCustom()
+    }
+
+    /// The account has this version now.
+    public func customWasSaved(_ saved: CustomModels) {
+        guard customPending, saved == custom else { return }
+        customPending = false
+        keepCustom()
     }
 
     public func disconnect(provider: AIProviderID) {
@@ -243,7 +343,7 @@ public struct FileModelCatalogCache: ModelCatalogCache {
             credentials[id] = nil
             connected.remove(id)
             loading.remove(id)
-            models.removeAll { $0.providerId == id }
+            listed.removeAll { $0.providerId == id }
             reindex()
             errors[id] = nil
             saveCacheSoon()

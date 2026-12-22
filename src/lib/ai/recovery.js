@@ -40,6 +40,7 @@ export function classifyFailure(input = {}) {
 
   if (name === 'AbortError' || status === 'cancelled' || status === 'aborted') return make('cancelled', 'request');
   if (input.phase === 'validation' || /^(?:invalid_input|invalid_attachment|invalid_video_uri)$/i.test(code) || /Invalid YouTube video link|Invalid attachment data/i.test(message)) return make('invalid-input', 'request');
+  if (status === 'offline') return make('offline', 'provider');
   if (name === 'TimeoutError' || status === 'timeout' || status === 408 || status === 504) return make('timeout');
   if (code === 'incomplete_stream') return make('stream-interrupted');
   if (status === 'output-limit') return make('output-limit');
@@ -77,7 +78,7 @@ export function recoveryDecision(failure, {
   visibleOutput = false, toolEffects = 'none', metadataRefreshed = false,
   allowSameModelRetry = false, retryCount = 0, random = Math.random,
 } = {}) {
-  const skipProvider = failure.scope === 'provider' && ['authentication', 'authorization', 'billing', 'rate-limit', 'quota'].includes(failure.kind);
+  const skipProvider = failure.scope === 'provider' && ['authentication', 'authorization', 'billing', 'rate-limit', 'quota', 'offline'].includes(failure.kind);
   const result = (action, reason, delayMs = 0) => ({
     action, reason, skipProvider, delayMs,
     penalizeHealth: failure.healthPenalty,

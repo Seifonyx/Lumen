@@ -26,7 +26,8 @@ import LumenCore
                                 attachmentStore: FileAttachmentStore(directory: DebugIntegration.directory().appendingPathComponent("Attachments")))
             auth = AuthEngine(client: FirebaseSession(credentialSource: DebugIntegration.credential))
             connections = ProviderConnections(keyStore: keys, catalog: ProviderCatalog(baseURL: DebugIntegration.providerURL),
-                                              cache: FileModelCatalogCache(directory: DebugIntegration.directory().appendingPathComponent("Models")))
+                                              cache: FileModelCatalogCache(directory: DebugIntegration.directory().appendingPathComponent("Models")),
+                                              customStore: FileCustomModelsStore(directory: DebugIntegration.directory()))
             engine.health = ModelHealth(store: FileModelHealthStore(directory: DebugIntegration.directory()))
         } else {
             let keys = KeychainProviderKeys()
@@ -34,7 +35,7 @@ import LumenCore
             composer = DraftState()
             engine = ChatEngine()
             auth = AuthEngine(client: FirebaseSession())
-            connections = ProviderConnections(keyStore: keys, cache: FileModelCatalogCache())
+            connections = ProviderConnections(keyStore: keys, cache: FileModelCatalogCache(), customStore: FileCustomModelsStore())
             engine.health = ModelHealth(store: FileModelHealthStore())
         }
         #else
@@ -43,7 +44,7 @@ import LumenCore
         composer = DraftState()
         engine = ChatEngine()
         auth = AuthEngine(client: FirebaseSession())
-        connections = ProviderConnections(keyStore: keys, cache: FileModelCatalogCache())
+        connections = ProviderConnections(keyStore: keys, cache: FileModelCatalogCache(), customStore: FileCustomModelsStore())
         engine.health = ModelHealth(store: FileModelHealthStore())
         #endif
         connections.onKeyChanged = { [weak engine] provider in engine?.health?.forgiveProvider(provider) }
@@ -67,6 +68,15 @@ import LumenCore
         sync = CloudChatSync(engine: engine)
         updater = Self.makeUpdater()
         notifier.attach(to: engine)
+        connections.onCustomChanged = { [weak sync] custom in sync?.saveCustom(custom) }
+        sync.receiveCustom = { [weak connections] uid, fields in
+            guard let connections, connections.accountID == uid else { return }
+            connections.receiveCustom(fields)
+        }
+        sync.customSaved = { [weak connections] uid, custom in
+            guard let connections, connections.accountID == uid else { return }
+            connections.customWasSaved(custom)
+        }
         sync.receiveKeys = { [weak connections] uid, keys in
             Task { @MainActor [weak connections] in
                 #if DEBUG && targetEnvironment(simulator)

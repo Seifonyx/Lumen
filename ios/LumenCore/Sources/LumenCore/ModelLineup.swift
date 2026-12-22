@@ -47,7 +47,9 @@ public enum ModelLineup {
     public static func isFree(_ model: AIModel) -> Bool {
         let id = model.id.lowercased()
         switch model.provider {
-        case .openrouter: return true // only its free models are listed
+        // Only its free models are listed; one added by ID costs money unless it says otherwise.
+        case .openrouter: return model.addedByHand != true || id.hasSuffix(":free")
+        case .custom: return true // your own server
         case .groq, .cerebras, .sambanova, .cloudflare: return true
         // Google's free tier covers Flash, Flash-Lite and Gemma; Pro models need billing.
         case .gemini: return !id.contains("pro") && (id.contains("flash") || id.contains("gemma"))

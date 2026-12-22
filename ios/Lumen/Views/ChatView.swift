@@ -53,7 +53,7 @@ struct ChatView: View {
         return ModelLayouts.decode(layoutsText).first { $0.id == activeLayout }
     }
     private var hasModel: Bool {
-        if autoModel { return !connectedModels.isEmpty }
+        if autoModel { return connectedModels.contains { $0.allowedInAuto } }
         if let layout { return !layout.available(in: connectedModels).isEmpty }
         return connections.key(for: engine.selectedModel) != nil
     }
@@ -500,7 +500,7 @@ struct ChatView: View {
         return Button(action: chooseModel) {
             HStack(spacing: 7) {
                 if let model {
-                    ProviderMark(id: model.providerId, name: model.provider?.name ?? model.providerId, size: 22)
+                    ProviderMark(id: model.providerId, name: model.providerName, size: 22)
                 } else {
                     Image(systemName: autoModel ? "sparkles" : layout != nil ? "square.3.layers.3d" : "cpu")
                         .font(.subheadline.weight(.semibold))
@@ -618,7 +618,7 @@ struct ChatView: View {
     /// the model you chose. The reply then starts without that setup.
     private func warmConnections() {
         if let layout {
-            engine.warm(Array(layout.available(in: connectedModels).prefix(2)))
+            engine.warm(Array(layout.reachable(in: connectedModels, health: engine.health?.snapshot() ?? .empty).prefix(2)))
         } else if autoModel {
             let draft = composer.draft.isEmpty ? "hi" : composer.draft
             guard let plan = AutoRouter.plan(text: draft, hasImage: false, conversationCharacters: 0, models: connectedModels,
@@ -636,7 +636,7 @@ struct ChatView: View {
         if let layout {
             // A layout: its models in its order, each one the next one's fallback.
             let hasImage = composer.attachmentIDs.contains { (try? engine.attachment(id: $0))?.kind == .image }
-            let attempts = layout.available(in: connectedModels, needsImages: hasImage)
+            let attempts = layout.reachable(in: connectedModels, needsImages: hasImage, health: engine.health?.snapshot() ?? .empty)
                 .compactMap { model in connections.key(for: model).map { ReplyAttempt(model: model, apiKey: $0) } }
             guard let first = attempts.first else {
                 engine.errorMessage = hasImage ? "None of the models in \(layout.name) can read photos. Add one that can, or choose another."

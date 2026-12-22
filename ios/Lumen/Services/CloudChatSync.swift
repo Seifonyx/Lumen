@@ -129,6 +129,8 @@ import LumenCore
             let settings = snapshot.data()?["settings"] as? [String: Any]
             let sections = SectionCodec.sections(from: snapshot.data()?["nativeSections"])
             let confirmed = !snapshot.metadata.isFromCache
+            // This iPhone's own change on its way up isn't news from the account.
+            let settled = confirmed && !snapshot.metadata.hasPendingWrites
             let custom = Self.data(snapshot.data()?[CustomModels.field])
             let layouts = SharedLayouts.layouts(from: settings)
             let projects = ProjectSettings.projects(from: settings)
@@ -136,7 +138,7 @@ import LumenCore
             Task { @MainActor [weak self] in
                 guard let self, self.epoch == ticket else { return }
                 self.projects = projects
-                if confirmed {
+                if settled {
                     self.receiveCustom?(userID, custom.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] })
                     self.receiveLayouts(layouts, userID: userID)
                 }
@@ -187,6 +189,7 @@ import LumenCore
         guard accountID != nil else { return }
         errorMessage = nil
         retryTask?.cancel(); retryTask = nil; retryState.reset()
+        if UserDefaults.standard.bool(forKey: Self.layoutsPendingKey), UserDefaults.standard.string(forKey: Self.layoutsAccountKey) == accountID { saveLayouts() }
         schedule()
         if engine.currentConversation.historyLoaded == false { Task { await loadMessages(chatID: engine.currentConversation.id) } }
     }
@@ -566,6 +569,7 @@ extension CloudChatSync {
         if owner == userID, defaults.bool(forKey: Self.layoutsPendingKey) { saveLayouts(); return }
         // The first time, the layouts already on this iPhone join the account's. Another account's never do.
         let next = owner == nil ? SharedLayouts.merged(here, into: remote ?? []) : remote ?? (owner == userID ? here : [])
+        if owner != userID { defaults.set(false, forKey: Self.layoutsPendingKey) }
         defaults.set(userID, forKey: Self.layoutsAccountKey)
         if next != here { defaults.set(ModelLayouts.encode(next), forKey: Self.layoutsKey) }
         if next != remote ?? [] { saveLayouts() }
@@ -573,9 +577,9 @@ extension CloudChatSync {
 
     /// Saves this iPhone's layouts with the account. One made offline waits, and is saved at the next connection.
     func saveLayouts() {
-        guard accountID != nil else { return }
         let defaults = UserDefaults.standard
         defaults.set(true, forKey: Self.layoutsPendingKey)
+        guard accountID != nil else { return }
         let text = defaults.string(forKey: Self.layoutsKey) ?? ""
         let layouts = ModelLayouts.decode(text)
         let ticket = epoch

@@ -9,6 +9,7 @@ import { contentTokens, fitsContext, UNKNOWN_CONTEXT } from './ai/context-budget
 import { versionFamilyOf, features, strength, versionOf } from './model-profile';
 import { contextualWork, interpretWork } from './work-intent';
 import { modelProblem } from './ai/eligibility.js';
+import { allowedInAuto } from './ai/custom-models.js';
 import { choosePreference, compareKnownCost, estimatedCost } from './ai/preferences.js';
 
 export const AUTO = 'auto';
@@ -36,6 +37,8 @@ export interface RouteInput {
   previous?: string;
   /** models Auto must not pick (manual choice still allowed) */
   excluded?: string[];
+  /** Models you chose, by name or in a layout: only these may be uncensored or cost money when added by ID. */
+  chosen?: string[];
   /** provider Auto leans towards when models are close */
   preferProvider?: string;
   /** Substitution requires explicit user authorization (the automatic-switching setting). */
@@ -209,7 +212,8 @@ export function planRoute(input: RouteInput): RoutePlan {
   const auto = input.selected === AUTO || !input.selected;
   const excluded = new Set(auto ? input.excluded || [] : []);
   const unavailable = new Set(input.unavailable || []);
-  const usable = input.enabled.filter((id) => !excluded.has(id) && !unavailable.has(id));
+  const chosenByYou = new Set([input.selected, ...(input.chosen || [])]);
+  const usable = input.enabled.filter((id) => !excluded.has(id) && !unavailable.has(id) && (chosenByYou.has(id) || allowedInAuto(info.get(id))));
   const pool = [...new Set(usable)];
   const manualProblem=unavailable.has(input.selected)?'is not available from your connected provider':capable(info.get(input.selected),task,tokens,input.streaming!==false);
   if(!auto && manualProblem && input.allowFallback===false) {

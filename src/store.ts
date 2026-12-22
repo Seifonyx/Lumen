@@ -10,7 +10,7 @@ import { choosePreference } from './lib/ai/preferences.js';
 import { selectedModel } from './lib/model-selection';
 import { layoutModelProblem,layoutPolicy,planLayout } from './lib/layout-policy';
 import { checkModels as runModelCheck, clearCut, type CheckResult } from './lib/ai/model-check';
-import { AI_PROVIDERS, EXTRA_PROVIDERS, normalizeKeys, providerEnabled } from './lib/ai/provider-config.js';
+import { AI_PROVIDERS, EXTRA_PROVIDERS, MODEL_SOURCES, normalizeKeys, providerEnabled } from './lib/ai/provider-config.js';
 import { buildChatBody, fetchCatalog, fetchSummary, fetchTitle, streamChat, type WireMessage, type StreamEvent } from './lib/api';
 import { keepModelChoice, isExcludedModel } from './lib/ai/model-status.js';
 import { activeSummary, compactLimit, contextTokens, cutPoint, liveMessages, summaryPrompt, withSummary } from './lib/compact';
@@ -42,7 +42,7 @@ import { comparisonSnapshotKey, titleSnapshotKey } from './lib/comparison-snapsh
 import { helperModels } from './lib/helper-routing';
 import { waitFor as waitForSignal } from './lib/ai/chat.js';
 import { hasVideo, toolModel } from './lib/ai/tool-inputs.js';
-import { isCoolingDown, reliability, replyLatency, setHealthScope } from './lib/ai/health.js';
+import { forgiveEndpoint, isCoolingDown, reliability, replyLatency, setHealthScope } from './lib/ai/health.js';
 import { findLayout, isLayoutId } from './lib/layouts';
 import { formatUntil, remaining, UsageTracker, type LimitInfo, type UsageView } from './lib/usage';
 import { db } from './lib/db';
@@ -62,7 +62,7 @@ import { modelShortName, uid } from './lib/util';
 import { cleanRewrite, writingPrompt } from './lib/writing-tools';
 import { askPrompt, type Hit } from './lib/history-search';
 import { parseDeck, studyPrompt, type StudyDeck } from './lib/study';
-import { linkCitations, numberSources, parsePlan as parseResearchPlan, planPrompt, reportBrief, searchPrompt } from './lib/research';
+import { linkCitations, numberSources, parsePlan as parseResearchPlan, planPrompt, reportBrief, searchPrompt, needsSearch, toolBrief } from './lib/research';
 import type { Attachment, Catalog, Chat, ChatSummary, ComparisonState, FileChange, Memory, Message, ModelInfo, Project, RepoLink, Research, SavedAssistant, ScheduledTask, Settings } from './types';
 
 export interface Toast {
@@ -386,7 +386,7 @@ export const useStore = create<State>((set, get) => {
     const scope=layout?.mode==='order'&&!policy?.switching?enabled.filter(id=>id===layout.models[0]):enabled;
     const autoExcluded=layout?.mode==='order'?settings.autoExcluded?.filter(id=>!layout.models.includes(id)):settings.autoExcluded;
     let candidates=helperModels(catalog?.models || [],{...settings,autoExcluded,enabledModels:scope,routingPreference:layout?.priority || settings.routingPreference},{
-      tokens,outputTokens,text,preferred:preferred || (selected!==AUTO&&!isLayoutId(selected)?selected:undefined),
+      tokens,outputTokens,text,chosen:layout?.models,preferred:preferred || (selected!==AUTO&&!isLayoutId(selected)?selected:undefined),
       blocked:id=>(usage?.blockedUntil(id) ?? null)!==null || isCoolingDown(id),left:id=>remaining(get().usage,id),
     });
     if(layout?.mode==='order')candidates=[...layout.models.filter(id=>candidates.includes(id)),...candidates.filter(id=>!layout.models.includes(id))];
@@ -585,6 +585,32 @@ export const useStore = create<State>((set, get) => {
     return research.steps;
   };
 
+  /** The web step for a model that has no tools: a Gemini model searches or watches, and its notes are handed over. */
+  const runToolStep = async (question: string, videoUri: string | undefined, signal: AbortSignal, generation: number) => {
+    const { catalog, settings } = get();
+    const rank = (id: string) => Number(!/flash/.test(id)) * 2 + Number(!settings.enabledModels.includes(id));
+    const helpers = (catalog?.models || []).filter((m) => toolModel(m.id) && m.search && !isCoolingDown(m.id) && (usage?.blockedUntil(m.id) ?? null) === null)
+      .map((m) => m.id).sort((a, b) => rank(a) - rank(b)).slice(0, 3);
+    if (!helpers.length) return null;
+    const files = videoUri ? [{ kind: 'text' as const, name: 'video', mime: 'video/mp4', text: videoUri, videoUri }] : undefined;
+    const text = videoUri ? `Watch this video and write detailed notes on what it says and shows, with timestamps for the main points. The viewer asked: ${question.slice(0, 1500)}` : searchPrompt(question, question.slice(0, 300));
+    let notes = '', failed = false;
+    const sources: { title: string; url: string }[] = [];
+    try {
+      const body = buildChatBody({ model: helpers[0], fallbacks: helpers.slice(1), messages: [{ role: 'user', text, files }], options: { search: !videoUri, requireSearch: !videoUri, modelCapabilities: requestCapabilities(catalog, helpers), maxTokens: 4096 } });
+      for await (const ev of streamChat(body, AbortSignal.any([signal, AbortSignal.timeout(45_000)]))) {
+        if (generation !== accountGeneration) return null;
+        if (ev.t === 'text') notes += ev.text;
+        else if (ev.t === 'error') failed = true;
+        else if (ev.t === 'sources') sources.push(...ev.items.filter((s) => !sources.some((x) => x.url === s.url)));
+        else if (ev.t === 'request') usage?.record(ev.id, { requests: 1 });
+        else if (ev.t === 'usage') usage?.record(ev.id, { input: ev.input, output: ev.output });
+        else if (ev.t === 'limit') usage?.block(ev.id, ev as unknown as LimitInfo);
+      }
+    } catch { failed = true; }
+    return failed || !notes.trim() ? null : { notes, sources: sources.slice(0, 10) };
+  };
+
   /** Streams an assistant reply for the chat's current messages. */
   const performAssistant = async (chatId: string, modelOverride: string | undefined, replyController: AbortController, prepared: () => void) => {
     const generation = accountGeneration;
@@ -620,7 +646,10 @@ export const useStore = create<State>((set, get) => {
     if(layout && !layoutModels.length && !outsideModels.length) throw new Error(`No model in “${layout.name}” meets its saved requirements or is available. ${!settings.autoSwitch?'Automatic switching is off. ':''}Edit the layout or reconnect its providers.`);
     if(layout?.mode==='order' && !layoutRules.switching && layoutModelProblem(layout,modelInfo(get().catalog,layout.models[0]))) throw new Error(`The first model in “${layout.name}” is unavailable or incompatible. ${!settings.autoSwitch?'Automatic switching is off.':'Fallback is disabled for this layout.'} Edit the layout or reconnect its provider.`);
     if (layout) model = layout.mode === 'auto' ? AUTO : layout.models[0] || AUTO;
-    const toolRequest = Boolean([...chat.messages].reverse().find(m => m.role === 'user')?.codeExecution) || hasVideo(liveMessages(chat)) || Boolean(chat.task?.search);
+    // A model you added, or an uncensored one, keeps the message: a tool step it can't do is done for it (runToolStep).
+    const handsOver = (layout ? layout.models : [model]).some((id) => { const m = modelInfo(get().catalog, id); return Boolean(m?.addedByHand || m?.uncensored); })
+      && ![...chat.messages].reverse().find((m) => m.role === 'user')?.codeExecution;
+    const toolRequest = !handsOver && Boolean([...chat.messages].reverse().find(m => m.role === 'user')?.codeExecution) || hasVideo(liveMessages(chat)) || Boolean(chat.task?.search);
     let routeModels = (layout?[...layoutModels,...outsideModels]:settings.enabledModels).filter(id => !toolRequest || toolModel(id));
     if (toolRequest && !routeModels.length && settings.autoSwitch && (!layout||layoutRules.outside)) routeModels = settings.enabledModels.filter(toolModel);
     if (toolRequest && model !== AUTO && !toolModel(model) && !layout) {
@@ -673,7 +702,7 @@ export const useStore = create<State>((set, get) => {
       recentText,
       instructionTokens,
       conversationTokens: contextTokens(chat) + projectTokens,
-      search: chat.task ? chat.task.search : settings.webSearch,
+      search: !handsOver && (chat.task ? chat.task.search : settings.webSearch),
       blocked,
       left: (id) => remaining(get().usage, id),
       // The model that last answered in this chat (Auto stays with it unless the task needs another).
@@ -746,6 +775,10 @@ export const useStore = create<State>((set, get) => {
     const restore = (t: string) => (masker && settings.privacyRestore ? masker.unmask(t) : t);
 
     const research = Boolean(lastUser?.deepResearch) && !chat.repo;
+    const video = handsOver ? lastUser?.files?.find((f) => f.videoUri)?.videoUri : undefined;
+    if (handsOver) for (let i = 0; i < wire.length; i++) {
+      if (wire[i].files?.some((f) => f.videoUri)) wire[i] = { ...wire[i], files: wire[i].files!.filter((f) => !f.videoUri), text: `[Linked video: ${wire[i].files!.find((f) => f.videoUri)!.videoUri}]\n${wire[i].text}` };
+    }
     let makeBody: () => string;
     let body: string;
     const memoryNote = masker ? masker.mask(rawMemory).text : rawMemory;
@@ -756,7 +789,7 @@ export const useStore = create<State>((set, get) => {
       preserveOrder:layout?.mode==='order',modelRequirements:layout?.requirements,
       modelCapabilities: requestCapabilities(get().catalog, [chosen, ...fallbacks]),
       blockedModels: [chosen, ...fallbacks].filter(id => blocked(id) || (remaining(get().usage, id) ?? Infinity) <= 0),
-      quickReply: quickReply && !research, thinkingModels, preferredModels: layoutModels, search: searchOn && task.search, requireSearch: Boolean(chatTask?.search), codeExecution: Boolean(lastUser?.codeExecution), customInstructions: masker ? masker.mask(instructions).text : instructions, memory: memoryNote, workspace: masker ? masker.mask(workspaceNote).text : workspaceNote,
+      quickReply: quickReply && !research, thinkingModels, preferredModels: layoutModels, search: !handsOver && searchOn && task.search, requireSearch: !handsOver && Boolean(chatTask?.search), codeExecution: Boolean(lastUser?.codeExecution), customInstructions: masker ? masker.mask(instructions).text : instructions, memory: memoryNote, workspace: masker ? masker.mask(workspaceNote).text : workspaceNote,
     } });
     body = makeBody();
 
@@ -827,6 +860,23 @@ export const useStore = create<State>((set, get) => {
         body = makeBody();
         reply.research = { phase: 'writing', steps: reply.research!.steps };
         schedule(true);
+      }
+    }
+
+    if (handsOver && !research) {
+      const at = wire.findLastIndex((m) => m.role === 'user'), question = wire[at]?.text || '';
+      if (video || (searchOn && (chatTask?.search || needsSearch(question)))) {
+        const progress = get().replyProgress;
+        if (progress?.chatId === chatId) set({ replyProgress: { ...progress, activity: video ? 'Watching the video' : 'Searching the web' } });
+        const found = await runToolStep(question, video, replyController.signal, generation);
+        if (generation !== accountGeneration) return;
+        if (found) {
+          wire[at] = { ...wire[at], text: toolBrief(question, found.notes, found.sources, Boolean(video)) };
+          if (found.sources.length) reply.sources = found.sources;
+          body = makeBody();
+        } else if (!replyController.signal.aborted) {
+          reply.notices = [...(reply.notices || []), `Answered without ${video ? 'watching the video' : 'searching the web'}. That needs a working Gemini key.`];
+        }
       }
     }
 
@@ -1093,7 +1143,7 @@ export const useStore = create<State>((set, get) => {
       window.addEventListener('online', onNet);
       window.addEventListener('offline', onNet);
       stopDiscoveryLifecycle?.();
-      stopDiscoveryLifecycle=startCatalogRefresh({canRefresh:()=>Boolean(navigator.onLine && get().authed && get().user && AI_PROVIDERS.some(p=>providerEnabled(p,get().keys))),refresh:()=>get().loadCatalog(false),onInvalidate:(provider:string)=>{
+      stopDiscoveryLifecycle=startCatalogRefresh({canRefresh:()=>Boolean(navigator.onLine && get().authed && get().user && MODEL_SOURCES.some(p=>providerEnabled(p,get().keys))),refresh:()=>get().loadCatalog(false),onInvalidate:(provider:string)=>{
         const current=get().catalog,status=current?.providerStatus?.[provider];
         if(current&&status)set({catalog:{...current,providerStatus:{...current.providerStatus,[provider]:{...status,nextRefresh:0}}}});
       }});
@@ -1341,6 +1391,16 @@ export const useStore = create<State>((set, get) => {
         get().updateSettings({ unavailableModels: (get().settings.unavailableModels || []).filter(keep), unavailableInfo: Object.fromEntries(Object.entries(get().settings.unavailableInfo || {}).filter(([id]) => keep(id))) });
       }
       set({ keys: clean });
+      // Your own endpoints and models sit on top of the providers' lists: no list is asked for again.
+      const customChanged = JSON.stringify(clean.customModels) !== JSON.stringify(before.customModels);
+      if (customChanged) {
+        for (const e of clean.customModels?.endpoints || []) forgiveEndpoint(e.id);
+        if (!changed.length && rawCatalogValue) {
+          const catalog = resolveCatalog(rawCatalogValue, get().settings.modelDeclarations, get().settings.unavailableModels) as Catalog;
+          set({ catalog });
+          get().updateSettings({ enabledModels: withAddedModels(get().settings.enabledModels, catalog) });
+        }
+      }
       for (const provider of changed) {
         const had = providerEnabled(provider, before), has = providerEnabled(provider, clean);
         recordActivity({ category: 'settings', level: 'info', provider, title: !had && has ? 'Provider connected' : had && !has ? 'Provider disconnected' : 'Connection settings changed' });
@@ -1446,7 +1506,7 @@ export const useStore = create<State>((set, get) => {
       const work = (async () => {
         const { keys, user } = get();
         if(!user) return;
-        if (!AI_PROVIDERS.some(p => providerEnabled(p, keys))) {
+        if (!MODEL_SOURCES.some(p => providerEnabled(p, keys))) {
           set({ catalog: null, catalogError: null, catalogErrorDismissed: false });
           get().setUi({ settingsOpen: true, settingsTab: 'keys' });
           return;
@@ -1479,6 +1539,7 @@ export const useStore = create<State>((set, get) => {
           const known = new Set(catalog.models.map((m) => m.id));
           let enabled = settings.enabledModels.filter((id) => !unavailable.has(id) && keepModelChoice(id, catalog));
           if (!enabled.length) enabled = catalog.defaults.filter((id) => known.has(id));
+          enabled = withAddedModels(enabled, catalog);
           // New chats use Auto (introduced once; you can switch back to a fixed model any time).
           const wanted = settings.autoIntroduced ? settings.defaultModel : AUTO;
           const defaultModel = wanted === AUTO || parseModelId(wanted) || (isLayoutId(wanted) && findLayout(wanted, catalog.models, settings.layouts, settings.hiddenLayouts)) ? wanted : enabled[0] || '';
@@ -2722,6 +2783,12 @@ function dropStale(summary: ChatSummary | undefined, kept: Message[]): ChatSumma
 
 export const selectCurrentChat = (s: State) => s.chats.find((c) => c.id === s.currentId) || null;
 export const selectCurrentModel = (s: State) => selectedModel(selectCurrentChat(s),s.settings,s.catalog,s.activeProjectId);
+
+/** Models you added are always ready to choose; ones you removed leave the list. */
+function withAddedModels(enabled: string[], catalog: Catalog) {
+  const added = catalog.models.filter((m) => m.addedByHand).map((m) => m.id);
+  return [...new Set([...enabled.filter((id) => !id.startsWith('custom:') || added.includes(id)), ...added])];
+}
 
 function requestCapabilities(catalog: Catalog | null, ids: string[]) {
   const planned = new Set(ids);

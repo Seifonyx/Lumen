@@ -239,7 +239,7 @@ export interface Memory {
 
 export interface ModelInfo {
   id: string;
-  provider: 'google' | 'openrouter' | 'groq' | 'cerebras' | 'mistral' | 'cohere' | 'nvidia' | 'huggingface' | 'deepseek' | 'alibaba' | 'cloudflare' | 'aion' | 'openai' | 'anthropic' | 'xai' | 'perplexity' | 'together' | 'fireworks' | 'deepinfra' | 'sambanova' | 'novita' | 'hyperbolic' | 'nebius' | 'scaleway' | 'ovh' | 'siliconflow' | 'chutes' | 'featherless' | 'zai' | 'moonshot' | 'venice' | 'baseten';
+  provider: 'google' | 'openrouter' | 'groq' | 'cerebras' | 'mistral' | 'cohere' | 'nvidia' | 'huggingface' | 'deepseek' | 'alibaba' | 'cloudflare' | 'aion' | 'openai' | 'anthropic' | 'xai' | 'perplexity' | 'together' | 'fireworks' | 'deepinfra' | 'sambanova' | 'novita' | 'hyperbolic' | 'nebius' | 'scaleway' | 'ovh' | 'siliconflow' | 'chutes' | 'featherless' | 'zai' | 'moonshot' | 'venice' | 'baseten' | 'custom';
   name: string;
   label: string;
   context: number | null;
@@ -249,6 +249,11 @@ export interface ModelInfo {
   search: boolean;
   preview?: boolean;
   endpoint?: string;
+  /** Auto never picks an uncensored model. */
+  uncensored?: boolean;
+  /** Added by you (by ID, or on your own endpoint), not listed by a provider. */
+  addedByHand?: boolean;
+  endpointName?: string;
   outputLimit?: number | null;
   modalities?: { input: string[] | null; output: string[] | null };
   tools?: boolean | null;
@@ -264,6 +269,11 @@ export interface ModelInfo {
     stale?: boolean;
   };
 }
+
+/** A model you added, or one you marked (`mark`). */
+export interface CustomModel { id: string; name?: string; tools: boolean; vision: boolean; streaming: boolean; uncensored: boolean; context?: number }
+export interface CustomEndpoint { id: string; name: string; baseUrl: string; key: string; models: CustomModel[] }
+export interface CustomModels { endpoints: CustomEndpoint[]; models: (CustomModel & { provider: string; mark?: boolean })[] }
 
 export interface ModelDeclaration {
   id: string;

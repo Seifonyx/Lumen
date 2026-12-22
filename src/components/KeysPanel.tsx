@@ -4,6 +4,7 @@ import { clearProviderSettingsTarget, useProviderSettingsTarget, useScreenMemory
 import { EXTRA_PROVIDERS, normalizeKeys, validAlibabaBase, validRelayUrl } from '../lib/ai/provider-config.js';
 import type { ApiKeys } from '../lib/firebase';
 import { useStore } from '../store';
+import { CustomEndpoints, OpenRouterModels } from './CustomModels';
 import KeySafety from './KeySafety';
 import ProviderConnections, { type MainProvider } from './ProviderConnections';
 
@@ -84,6 +85,9 @@ export default function KeysPanel({ provider }: { provider?: string } = {}) {
           {busy && <Loader2 size={16} className="spin" />} {provider ? 'Save key' : 'Save keys'}
         </button>
       </div>}
+
+      {!provider && <CustomEndpoints />}
+      {(!provider || provider === 'openrouter') && <OpenRouterModels />}
 
       {/* Key safety checks Gemini and OpenRouter keys; Router shows it under a provider's Advanced. */}
       {!provider && <KeySafety />}

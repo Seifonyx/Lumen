@@ -1,4 +1,6 @@
-// Official endpoints checked 2026-10-12. Never accept an arbitrary upstream host.
+import { normalizeCustomModels } from './custom-models.js';
+// Official endpoints checked 2026-10-12. Never accept an arbitrary upstream host
+// here or in the relay; your own servers are separate (custom-models.js) and are called directly.
 export const DEFAULT_PROVIDER_RELAY_URL = 'https://model-router-provider-relay.model-router.workers.dev';
 export const EXTRA_PROVIDERS = {
   mistral: { label: 'Mistral', base: 'https://api.mistral.ai/v1', link: 'https://console.mistral.ai/api-keys', hint: 'Mistral chat and coding models. Access and billing depend on your plan.' },
@@ -37,6 +39,8 @@ export const EXTRA_PROVIDERS = {
 /** Providers the relay forwards to (relay-only ones, and those it stands in for when a browser request is refused). */
 export const RELAY_BASES = Object.fromEntries(Object.entries(EXTRA_PROVIDERS).filter(([, v]) => v.fallback && v.base).map(([k, v]) => [k, v.base]));
 export const AI_PROVIDERS = ['gemini', 'openrouter', 'groq', 'cerebras', ...Object.keys(EXTRA_PROVIDERS)];
+/** Everything that can answer: the providers above and your own servers. */
+export const MODEL_SOURCES = [...AI_PROVIDERS, 'custom'];
 export const ALL_KEY_IDS = [...AI_PROVIDERS, 'github'];
 
 export function validAlibabaBase(value) {
@@ -60,9 +64,11 @@ export function normalizeKeys(input = {}) {
     cloudflareAccountId: typeof input.cloudflareAccountId === 'string' ? input.cloudflareAccountId.trim() : '',
     alibabaBaseUrl: typeof input.alibabaBaseUrl === 'string' ? input.alibabaBaseUrl.trim().replace(/\/$/, '') : '',
     providerRelayUrl: typeof input.providerRelayUrl === 'string' ? input.providerRelayUrl.trim().replace(/\/$/, '') : '',
+    customModels: normalizeCustomModels(input.customModels),
   };
 }
 
 export function providerEnabled(provider, config) {
+  if (provider === 'custom') return Boolean(config.customModels?.endpoints?.some(e => e.models.length));
   return Boolean(config[provider] && (!EXTRA_PROVIDERS[provider] || config.providerAccess?.[provider] === true));
 }

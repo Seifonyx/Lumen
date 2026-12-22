@@ -1,5 +1,6 @@
 // Short, device-local cooldowns for transient failures. Never retire a model or share these.
 import { isUnavailableFailure } from './model-status.js';
+import { isCustomId, sourceOf } from './custom-models.js';
 
 const cooldowns = new Map();
 const timings = new Map();
@@ -30,7 +31,11 @@ export function noteReplyLatency(id, ms, expectedScope = scope) {
   timings.set(id, { ms: fresh ? old.ms * 0.65 + ms * 0.35 : ms, count: fresh ? old.count + 1 : 1, at: Date.now() });
   if (timings.size > MAX_TIMINGS) timings.delete(timings.keys().next().value);
 }
+/** One of your endpoints was just found offline: skipped for two minutes, or until you edit or test it. */
+export const isOffline = (id) => isCustomId(id) && (cooldowns.get(sourceOf(id)) || 0) > Date.now();
+export const forgiveEndpoint = (id) => { cooldowns.delete(`custom:${id}`); };
 export function isCoolingDown(id) {
+  if (isOffline(id)) return true;
   const until = cooldowns.get(id) || 0;
   if (until <= Date.now()) { cooldowns.delete(id); return false; }
   return true;
@@ -77,12 +82,14 @@ export function reliability(id) {
 
 export function noteFailure(id, status, message = '', expectedScope = scope) {
   if (expectedScope !== scope) return;
+  // A stopped server says nothing about its models.
+  if (status === 'offline') { cooldowns.set(sourceOf(id), Date.now() + 120_000); return; }
   if (status >= 500 || ['timeout', 'network', 'empty'].includes(status)) cooldowns.set(id, Date.now() + 90_000);
   // Quota and rejected credentials say nothing about a model's ability to answer.
   // Explicit model-access failures still matter, even when the provider uses 403.
   if (status !== 429 && status !== 401 && (status !== 403 || isUnavailableFailure(status, message))) noteOutcome(id, false);
 }
-export function noteSuccess(id, expectedScope = scope) { if (expectedScope !== scope) return; cooldowns.delete(id); noteOutcome(id, true); }
+export function noteSuccess(id, expectedScope = scope) { if (expectedScope !== scope) return; cooldowns.delete(id); cooldowns.delete(sourceOf(id)); noteOutcome(id, true); }
 export function clearHealth() { cooldowns.clear(); timings.clear(); }
 /** Forgets the track record (tests). */
 export function clearRecord() { record = Object.create(null); saveRecord(); }

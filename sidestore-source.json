@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.12.1",
+          "date": "2026-12-24",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.12.1/Lumen.ipa",
+          "size": 9076009,
+          "sha256": "e6119d37a84ccbd8c8eef4fcc08d7a6e94415e2358c2c8f58689d861dae6cc07",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Lumen waits for busy free servers instead of giving up.\n\n\u2022 A custom endpoint that says you're in its queue, such as AI Horde, is waited for (up to 5 minutes). The reply shows your place in line.\n\u2022 A reply that stops at the server's length limit says so. Say \"continue\" for the rest."
+        },
+        {
           "version": "0.12.0",
           "date": "2026-12-22",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.12.0/Lumen.ipa",

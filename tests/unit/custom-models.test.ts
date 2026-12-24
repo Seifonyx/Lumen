@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { endpointAddress, normalizeCustomModels, sourceOf, testEndpoint } from '../../src/lib/ai/custom-models.js';
 import { normalizeKeys, providerEnabled } from '../../src/lib/ai/provider-config.js';
 import * as P from '../../src/lib/ai/providers.js';
-import { runChat } from '../../src/lib/ai/chat.js';
+import { runChat, timeouts } from '../../src/lib/ai/chat.js';
 import { forgiveEndpoint, isCoolingDown, isOffline } from '../../src/lib/ai/health.js';
 import { AUTO, planRoute, type RouteInput } from '../../src/lib/routing';
 import { planLayout } from '../../src/lib/layout-policy';
@@ -91,6 +91,32 @@ assert.equal(sent.body.model, 'dolphin3:8b');
 assert.equal(sent.auth, 'Bearer fixture-secret');
 assert.equal(said(await ask('custom:homepc01/whole')), 'Whole');
 assert.equal(calls.find((c) => c.url === 'https://home.test/v1/chat/completions')!.auth, null);
+
+// A server that says you're in its queue is waited for well past the usual limits, and one that goes quiet isn't.
+{
+  const usual = { ...timeouts }, plain = globalThis.fetch;
+  Object.assign(timeouts, { firstResponseMs: 60, idleMs: 60, firstAnswerMs: 60, noAnswerMs: 100 });
+  let quiet = false;
+  globalThis.fetch = (async (input: any, opts: any = {}) => {
+    if (!String(input).endsWith('/chat/completions')) return plain(input, opts);
+    const encoder = new TextEncoder();
+    return new Response(new ReadableStream({ async start(c) {
+      for (let ahead = 7; ahead >= 0; ahead--) { c.enqueue(encoder.encode(`: horde queue_position=${ahead} wait_time=77\n\n`)); await new Promise((r) => setTimeout(r, 35)); }
+      if (quiet) return;
+      c.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"My turn"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n')); c.close();
+    } }));
+  }) as typeof fetch;
+  let events = await ask('custom:kaggle01/dolphin3:8b');
+  assert.equal(said(events), 'My turn');
+  assert.deepEqual(events.find((e) => e.t === 'waiting'), { t: 'waiting', ahead: 7, seconds: 77 });
+  assert(events.some((e) => e.t === 'notice' && /length limit/.test(e.text)));
+  quiet = true;
+  events = await ask('custom:kaggle01/dolphin3:8b');
+  assert.equal(said(events), '');
+  assert(events.some((e) => e.t === 'error'));
+  Object.assign(timeouts, usual);
+  globalThis.fetch = plain;
+}
 
 // A dead tunnel: the next model answers, and the endpoint is skipped until it's edited.
 kaggleUp = false;

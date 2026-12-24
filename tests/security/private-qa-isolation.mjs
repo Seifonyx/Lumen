@@ -274,7 +274,9 @@ try {
     // still refuses unknown hosts. Rules and sign-in are unchanged; the two account files are pinned below.
     'src/components/CustomModels.tsx', 'src/lib/ai/custom-models.js', 'src/lib/ai/catalog-cache.js', 'src/lib/ai/chat.js',
     'src/lib/ai/health.js', 'src/lib/ai/provider-config.js', 'src/lib/ai/providers.js', 'src/lib/ai/recovery.js',
-    'src/lib/helper-routing.ts', 'src/lib/layout-policy.ts', 'src/lib/research.ts', 'src/lib/routing.ts'];
+    'src/lib/helper-routing.ts', 'src/lib/layout-policy.ts', 'src/lib/research.ts', 'src/lib/routing.ts',
+    // Owner-approved 2026-12-24: own endpoints' stream comments are read as a place in their queue. No new request.
+    'src/lib/ai/http.js', 'src/lib/api.ts'];
   // Phase 2 native cross-client data safety requires one production web sync change:
   // keep shared cloud originals after deleting the uploading chat. Pin the full Git
   // blob hash, so no other sync/transport changes can silently bypass this audit.

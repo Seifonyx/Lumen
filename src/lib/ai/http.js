@@ -9,7 +9,7 @@ export function finishStream(completion) {
   completion.finished=true;
   completion.onComplete?.();
 }
-export async function* readSSE(body, { completion, signal, finishGraceMs = 100 } = {}) {
+export async function* readSSE(body, { completion, signal, finishGraceMs = 100, comments = false } = {}) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '', finishDeadline = null;
@@ -43,6 +43,8 @@ export async function* readSSE(body, { completion, signal, finishGraceMs = 100 }
         if (finishExpired()) return;
         const line = buffer.slice(0, nl).trim();
         buffer = buffer.slice(nl + 1);
+        // Some servers say in a comment how long their queue is.
+        if (comments && line.startsWith(':')) { yield { comment: line.slice(1).trim() }; continue; }
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
         if (data === '[DONE]') {

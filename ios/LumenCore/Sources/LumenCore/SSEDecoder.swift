@@ -11,6 +11,8 @@ struct SSEDecoder {
     private var eventName: String?
     private var eventBytes = 0
     private var isFirstLine = true
+    /// The latest comment line, until it's taken: some servers say there how long their queue is.
+    private var comment: String?
     private let limit = 2_000_000
 
     mutating func append(_ bytes: Data) throws -> [SSEEvent] {
@@ -32,7 +34,7 @@ struct SSEDecoder {
                 eventBytes = 0
                 continue
             }
-            if line.hasPrefix(":") { continue }
+            if line.hasPrefix(":") { comment = line.dropFirst().trimmingCharacters(in: .whitespaces); continue }
             let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             let field = parts[0]
             var value = parts.count > 1 ? String(parts[1]) : ""
@@ -48,6 +50,11 @@ struct SSEDecoder {
         }
         guard buffer.count <= limit else { throw ProviderRequestError.responseTooLarge }
         return events
+    }
+
+    mutating func takeComment() -> String? {
+        defer { comment = nil }
+        return comment
     }
 
     mutating func finish() throws -> [SSEEvent] {

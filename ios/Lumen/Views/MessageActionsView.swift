@@ -67,7 +67,7 @@ struct MessageRow: View {
                 }
             } else if message.content.isEmpty && message.status == .streaming {
                 if let activity = message.activity {
-                    ReplyActivityRow(activity: activity)
+                    ReplyActivityRow(activity: activity, queue: message.queue)
                 } else if let phase = message.research?.phase, phase == .planning || phase == .searching {
                     EmptyView()
                 } else if message.thinking?.isEmpty != false {

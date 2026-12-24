@@ -898,6 +898,12 @@ export const useStore = create<State>((set, get) => {
           schedule(true);
           continue;
         }
+        if (ev.t === 'waiting') {
+          const progress = get().replyProgress;
+          const wait = ev.seconds >= 60 ? `, about ${Math.round(ev.seconds / 60)} min` : ev.seconds ? `, about ${ev.seconds} s` : '';
+          if (progress?.chatId === chatId) set({ replyProgress: { ...progress, label: 'Routing', activity: ev.ahead ? `In line, ${ev.ahead} ahead${wait}` : 'Waiting for a free server' } });
+          continue;
+        }
         if (ev.t === 'unavailable') { hideUnavailableModel(ev.id, ev.reason); continue; }
         if (ev.t === 'request') {
           usage?.record(ev.id, { requests: 1 });

@@ -24,6 +24,8 @@ private final class ServerProtocol: URLProtocol {
             answer(200, #"{"choices":[{"message":{"role":"assistant","content":"<think>Hm</think>Hello"}}]}"#)
         case ("ollama.test", "/api/show"):
             answer(200, #"{"capabilities":["completion","tools","vision"],"model_info":{"llama.context_length":131072}}"#)
+        case ("queue.test", "/v1/chat/completions"), ("openrouter.ai", _):
+            answer(200, ": horde queue_position=7 wait_time=77\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n")
         case ("lmstudio.test", "/api/v0/models"):
             answer(200, #"{"data":[{"id":"dolphin3:8b","type":"llm","capabilities":["tool_use"],"max_context_length":32768}]}"#)
         case ("vllm.test", "/v1/models"): answer(200, #"{"data":[{"id":"org/dolphin","max_model_len":8192}]}"#)
@@ -165,6 +167,19 @@ private struct FixedCatalog: ModelCatalogClient {
         #expect(try await reply(model(on: "whole.test", streaming: false)) == [.reasoning("Hm"), .text("Hello")])
         let body = try ProviderInput.body(messages: [ChatMessage(role: .user, content: "Hi")], model: model(on: "a.test"))
         #expect(body["model"] as? String == "dolphin3:8b")
+    }
+
+    @Test func aQueueIsReportedAndACutOffReplySaysSo() async throws {
+        #expect(QueuePlace(comment: "horde queue_position=7 wait_time=77") == QueuePlace(ahead: 7, seconds: 77))
+        #expect(QueuePlace(comment: "horde queue_position=0 wait_time=0") == QueuePlace())
+        #expect(QueuePlace(comment: "keep-alive").label == "Waiting for a free server")
+        #expect(QueuePlace(ahead: 7, seconds: 45).label == "In line, 7 ahead, about 45 s")
+        #expect(QueuePlace(ahead: 2, seconds: 100).label == "In line, 2 ahead, about 2 min")
+        let chunks = try await reply(model(on: "queue.test"))
+        #expect(chunks.contains(.text("Hello")) && chunks.last == .cutOff)
+        // Another provider's comment isn't a queue: its time limits stay as they are.
+        let other = try await reply(AIModel(id: "a/b:free", name: "B", providerId: "openrouter"))
+        #expect(other == [.text("Hello"), .cutOff])
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: ["gone.test", "tunnel.test", "silent.test"])

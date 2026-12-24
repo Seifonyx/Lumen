@@ -4,6 +4,7 @@ import LumenCore
 /// What a reply is doing before its first word, in place of the writing dot.
 struct ReplyActivityRow: View {
     let activity: ReplyActivity
+    var queue: QueuePlace?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var label: (String, String) {
@@ -12,6 +13,7 @@ struct ReplyActivityRow: View {
         case .reading: ("Reading the page", "doc.text")
         case .watching: ("Watching the video", "play.rectangle")
         case .drawing: ("Making the picture", "paintbrush")
+        case .queued: ((queue ?? QueuePlace()).label, "hourglass")
         }
     }
 

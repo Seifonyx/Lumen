@@ -54,6 +54,7 @@ export type StreamEvent =
   | { t: 'model'; id: string }
   | { t: 'notice'; text: string }
   | { t: 'think'; text: string }
+  | { t: 'waiting'; ahead: number; seconds: number }
   | { t: 'text'; text: string }
   | { t: 'sources'; items: { title: string; url: string }[] }
   | { t: 'error'; text: string }

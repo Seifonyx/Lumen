@@ -149,7 +149,7 @@ extension TransportURLProtocol: @unchecked Sendable {}
     @Test func inlineThinkTagsBecomeReasoningEvenAcrossChunks() async throws {
         var reasoning = "", text = ""
         for try await chunk in try await client().streamChunks(messages: [ChatMessage(role: .user, content: "Hi")], model: AIModel.defaults[3], apiKey: "fixture-think-tags") {
-            switch chunk { case .reasoning(let r): reasoning += r; case .text(let t): text += t; case .sources: break }
+            switch chunk { case .reasoning(let r): reasoning += r; case .text(let t): text += t; case .sources, .waiting, .cutOff: break }
         }
         #expect(reasoning == "Pondering")
         #expect(text == "Hello 👋")

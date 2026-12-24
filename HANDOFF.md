@@ -1,6 +1,6 @@
 # Lumen handoff
 
-Updated 2026-12-22. Supersedes every earlier checkpoint in this file.
+Updated 2026-12-24. Supersedes every earlier checkpoint in this file.
 
 ## What Lumen is
 
@@ -13,6 +13,10 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
+- **In progress: 0.12.1 "Waiting in line" + web (`native/queue-0.12.1`).** The owner wants a strong uncensored model for free (no card, no credit; saved as a standing rule). AI Horde (`https://oai.aihorde.net/v1`, public guest key `0000000000`) is the one that fits: volunteers' GPUs, uncensored text allowed, 40-90 s or more in line, about 512 tokens per reply, and volunteers could read messages. Kaggle's use policy rules it out; Modal needs a card (dropped).
+  - An SSE comment from an own endpoint means "still in line": `ReplyChunk.waiting(QueuePlace)` and the web's `waiting` event restart the time limits, up to 5 minutes (`ReplyTimings.queue`, `timeouts.queueMs`), and show the place. Other providers' comments change nothing. `ReplyChunk.cutOff` adds the length-limit notice the web already had.
+  - Checks: 262 core tests, web type check and unit tests; the web app in the local preview against the live AI Horde. Unverified on the phone.
+  - Next: CI, merge, verify the 0.12.1 release, deploy the web (canvas).
 - **Released: 0.12.0 "Your own models" + web (PR #190, merge 283e8345, `native-ios-v0.12.0`; feed and IPA match, sha256 b4070479d1…, 9063726 bytes; web deployed as canvas from 0a8a167e, Deploy run 50952373324, live entry index-tuJ8Rxw7.js). Owner approved the plan 2026-12-22: web changes for this feature, paid OpenRouter IDs chosen by hand, and keys going to servers they add.**
   - One account-document field, `customModels` (`endpoints` with keys and models, `models` added by ID or marked): `CustomModels.swift` on iPhone, `src/lib/ai/custom-models.js` on the web. A server's model is `custom:<endpoint>/<model>`; the endpoint ID never changes, so a new URL keeps layouts and chats. iPhone keys are in Keychain (`custom.<id>`), the rest in Application Support `CustomModels-<account>.json` with a `pending` flag. The web writes the field only when it changed it. No rules change.
   - Test connection: `/v1/models`, then Ollama `/api/show` or LM Studio `/api/v0/models` for abilities. New ones default to tools off, uncensored on. Plain http only on local addresses. The web calls servers directly (never the relay), so they need CORS.

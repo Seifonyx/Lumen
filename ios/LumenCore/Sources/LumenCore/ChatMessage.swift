@@ -17,6 +17,30 @@ public enum MessageStatus: Codable, Sendable, Equatable {
 /// Work a reply does before it starts answering, shown in its place until the first word.
 public enum ReplyActivity: String, Codable, Sendable {
     case searching, reading, watching, drawing
+    /// In line for a free server (`QueuePlace`).
+    case queued
+}
+
+/// Your place in a server's queue, when it says.
+public struct QueuePlace: Codable, Sendable, Equatable {
+    public var ahead: Int
+    public var seconds: Int?
+    public init(ahead: Int = 0, seconds: Int? = nil) { self.ahead = ahead; self.seconds = seconds }
+
+    /// AI Horde's stream comment: "horde queue_position=7 wait_time=77". Any other comment only says it's still there.
+    init(comment: String) {
+        func number(_ name: String) -> Int? {
+            guard let found = comment.range(of: name + "=[0-9]{1,6}", options: .regularExpression) else { return nil }
+            return Int(comment[found].dropFirst(name.count + 1))
+        }
+        ahead = number("queue_position") ?? 0
+        seconds = number("wait_time").flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    public var label: String {
+        guard ahead > 0 else { return "Waiting for a free server" }
+        return "In line, \(ahead) ahead" + (seconds.map { $0 < 60 ? ", about \($0) s" : ", about \(($0 + 30) / 60) min" } ?? "")
+    }
 }
 
 public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
@@ -37,6 +61,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var sources: [WebSource]?
     /// What the reply is doing before its first word. Kept on this iPhone only.
     public var activity: ReplyActivity?
+    public var queue: QueuePlace?
     /// You asked for deep research (the web's `deepResearch`), and the research behind this reply (`research`).
     public var deepResearch: Bool?
     public var research: ResearchProgress?

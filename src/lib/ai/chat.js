@@ -25,6 +25,8 @@ export const timeouts = {
   idleMs: 45_000,
   firstAnswerMs: 60_000,
   noAnswerMs: 120_000,
+  // The longest a server may keep a message in its queue, as long as it keeps saying so.
+  queueMs: 300_000,
   totalMs: 600_000,
   summaryAttemptMs: 30_000,
   summaryTotalMs: 60_000,
@@ -98,7 +100,7 @@ export async function* runChat({ model, fallbacks = [], messages, options = {} }
   const label = (id) => id.split(':').slice(1).join(':');
 
   const deadProviders = new Set();
-  const started = Date.now();
+  let started = Date.now();
   let answered = false;
   let attempts = 0;
   const metadataInvalidated=new Set();
@@ -224,6 +226,16 @@ export async function* runChat({ model, fallbacks = [], messages, options = {} }
           const ev = next.value;
           // Metadata must not extend the wait for a real response indefinitely.
           if ((ev.t === 'text' || ev.t === 'think') && ev.text?.trim()) keepAlive();
+          if (ev.t === 'waiting') {
+            if (wrote || thought || Date.now() - attemptStarted >= timeouts.queueMs) continue;
+            // Time in line isn't time without an answer: every limit starts again.
+            started = Date.now();
+            const again = ms => setTimeout(() => { timedOut = true; attempt.abort(); }, ms);
+            clearTimeout(timer); clearTimeout(answerTimer); clearTimeout(deadline);
+            timer = again(timeouts.idleMs); answerTimer = again(timeouts.firstAnswerMs); deadline = again(timeouts.noAnswerMs);
+            yield ev;
+            continue;
+          }
           if (ev.t === 'error' && !wrote) {
             failedEarly = { id, status: ev.status, message: ev.text,code:ev.code,limit:ev.limit };
             if (ev.limit) yield { t: 'limit', id, ...ev.limit };

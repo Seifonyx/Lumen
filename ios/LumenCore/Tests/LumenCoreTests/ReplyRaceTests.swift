@@ -219,6 +219,48 @@ private final class ScriptedClient: AIStreamingClient, @unchecked Sendable {
         #expect(reply(engine)?.thinking == nil)
     }
 
+    @Test func aReplyWaitsWhileItsServerSaysItIsInLine() async {
+        // Four times the limit in the queue, then the answer; a server that goes quiet still fails.
+        final class Queue: AIStreamingClient, @unchecked Sendable {
+            let goesQuiet: Bool
+            init(goesQuiet: Bool) { self.goesQuiet = goesQuiet }
+            func stream(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<String, Error> { fatalError() }
+            func streamChunks(messages: [ChatMessage], model: AIModel, apiKey: String) async throws -> AsyncThrowingStream<ReplyChunk, Error> {
+                AsyncThrowingStream { continuation in
+                    let task = Task { [goesQuiet] in
+                        do {
+                            for ahead in (0..<8).reversed() {
+                                continuation.yield(.waiting(QueuePlace(ahead: ahead)))
+                                try await Task.sleep(for: .milliseconds(50))
+                            }
+                            if goesQuiet { try await Task.sleep(for: .seconds(60)) }
+                            continuation.yield(.text("My turn"))
+                            continuation.yield(.cutOff)
+                            continuation.finish()
+                        } catch { continuation.finish(throwing: error) }
+                    }
+                    continuation.onTermination = { @Sendable _ in task.cancel() }
+                }
+            }
+        }
+        for quiet in [false, true] {
+            let engine = ChatEngine(client: Queue(goesQuiet: quiet), store: MemoryConversationStore())
+            engine.health = ModelHealth()
+            var timings = ReplyTimings()
+            timings.tick = .milliseconds(10); timings.manualFirstWord = .milliseconds(100); timings.stall = .milliseconds(150)
+            engine.timings = timings
+            engine.selectModel(flash)
+            await engine.submit(prompt: "hi", apiKey: "k")?.value
+            if quiet {
+                if case .error = reply(engine)?.status {} else { Issue.record("a silent queue must fail") }
+            } else {
+                #expect(reply(engine)?.content == "My turn")
+                #expect(reply(engine)?.activity == nil)
+                #expect(reply(engine)?.notices?.count == 1)
+            }
+        }
+    }
+
     @Test func aChosenModelThatOnlyThinksIsAskedOnceMore() async {
         // Gemini sometimes thinks and never answers: the model you chose is asked again, and that answer is kept.
         final class OnceSilent: AIStreamingClient, @unchecked Sendable {

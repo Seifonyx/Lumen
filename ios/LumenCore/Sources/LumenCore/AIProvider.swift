@@ -60,6 +60,10 @@ public enum ReplyChunk: Sendable, Equatable {
     case reasoning(String)
     /// The pages a searching model used, and which parts of its answer each one backs.
     case sources([WebSource], [WebCitation])
+    /// The server is busy but still has the message in its queue.
+    case waiting(QueuePlace)
+    /// The reply ended at the server's length limit, not where the model meant to stop.
+    case cutOff
 }
 
 public protocol AIStreamingClient: Sendable {
@@ -367,7 +371,11 @@ final class ProviderStreamHandler: @unchecked Sendable {
             if body.count > 8_000_000 { finish(ProviderRequestError.responseTooLarge) }
             return
         }
-        do { try consume(decoder.append(data)) } catch { finish(error) }
+        do {
+            try consume(decoder.append(data))
+            // Only your own endpoints are waited for: other providers' comments don't mean a queue.
+            if let comment = decoder.takeComment(), provider == .custom, !delivered { emit([.waiting(QueuePlace(comment: comment))]) }
+        } catch { finish(error) }
     }
 
     func complete(_ error: (any Error)?) {
@@ -438,6 +446,7 @@ final class ProviderStreamHandler: @unchecked Sendable {
                     emit([.reasoning(reasoning)])
                 }
                 if let text = delta["content"] as? String, !text.isEmpty { emit(thinkTags.split(text)) }
+                if (json["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String == "length", answered { emit([.cutOff]) }
             }
         }
     }
@@ -447,6 +456,8 @@ final class ProviderStreamHandler: @unchecked Sendable {
             switch chunk {
             case .text(let text), .reasoning(let text): if text.isEmpty { continue }
             case .sources(let found, _): if found.isEmpty { continue }
+            case .waiting: continuation.yield(chunk); continue
+            case .cutOff: break
             }
             delivered = true
             if case .text = chunk { answered = true }

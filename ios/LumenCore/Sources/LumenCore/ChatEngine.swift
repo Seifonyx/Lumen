@@ -660,7 +660,7 @@ public struct HistoryLoadTicket: Sendable {
         let attempt: ReplyAttempt
         let task: Task<Void, Never>
         let started: ContinuousClock.Instant
-        let deadline: ContinuousClock.Instant
+        var deadline: ContinuousClock.Instant
         var hedgeAt: ContinuousClock.Instant?
     }
 
@@ -700,6 +700,8 @@ public struct HistoryLoadTicket: Sendable {
         var slowestGap = Duration.zero
         var firstWordAt: Duration?
         var retried = false
+        /// Time in a server's queue isn't time without an answer.
+        var patience = start
         var citations: [WebCitation] = []
         let reply = Diagnostics.hash(replyID)
         Diagnostics.log(.reply, "start", ["reply": reply, "auto": auto, "layout": order != nil, "pace": "\(pace)", "first": attempts[0].model.key,
@@ -796,7 +798,7 @@ public struct HistoryLoadTicket: Sendable {
                 launch(run.attempt, why: "retry", plain: true)
                 return
             }
-            guard auto, order?.moveOnFailure ?? true, clock.now - start < timings.noAnswerBudget, launchNext() else {
+            guard auto, order?.moveOnFailure ?? true, clock.now - patience < timings.noAnswerBudget, launchNext() else {
                 outcome = .failure(failureMessage()); return
             }
         }
@@ -825,6 +827,12 @@ public struct HistoryLoadTicket: Sendable {
             guard owns(ticket, chatID: chatID, account: account),
                   let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return nil }
             switch event {
+            case .chunk(let id, .waiting(let place)):
+                guard winner == nil, let run = running[id], clock.now - run.started < timings.queue else { break }
+                patience = clock.now
+                running[id]?.deadline = max(run.deadline, clock.now + timings.stall)
+                currentConversation.messages[i].activity = .queued
+                currentConversation.messages[i].queue = place
             case .chunk(let id, let chunk):
                 if winner == nil {
                     guard let run = running[id] else { break }
@@ -852,7 +860,11 @@ public struct HistoryLoadTicket: Sendable {
                 case .sources(let found, let cites):
                     currentConversation.messages[i].sources = found
                     citations = cites
+                case .cutOff:
+                    currentConversation.messages[i].notices = (currentConversation.messages[i].notices ?? []) + [Self.cutOff]
+                case .waiting: break
                 }
+                if currentConversation.messages[i].activity == .queued { currentConversation.messages[i].activity = nil }
                 if case .text = chunk, currentConversation.messages[i].activity != nil { currentConversation.messages[i].activity = nil }
                 chunks += 1
                 if let last = lastChunk { slowestGap = max(slowestGap, clock.now - last) }
@@ -904,7 +916,7 @@ public struct HistoryLoadTicket: Sendable {
                         running[id]?.hedgeAt = nil
                         launchHedge()
                     }
-                    if outcome == nil, auto, now - start >= timings.noAnswerBudget { outcome = .failure(failureMessage()) }
+                    if outcome == nil, auto, now - patience >= timings.noAnswerBudget { outcome = .failure(failureMessage()) }
                 } else if now - lastProgress >= timings.stall, let run = running.values.first {
                     outcome = .failure(ProviderRequestError.stalled(run.attempt.model.providerName).localizedDescription)
                 }
@@ -929,13 +941,14 @@ public struct HistoryLoadTicket: Sendable {
 
     // MARK: Built-in tools
 
+    static let cutOff = "The reply reached the server's length limit. Say “continue” for the rest."
     static let skippedSearch = "Answered without searching the web. That needs a Gemini key in Settings › Providers."
     static let skippedVideo = "Answered without watching the video. That needs a Gemini key in Settings › Providers."
     static let skippedResearch = "Answered without researching the web. That needs a Gemini key in Settings › Providers."
 
     private func note(_ text: String, on replyID: String) {
         guard let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
-        currentConversation.messages[i].notices = [text]
+        currentConversation.messages[i].notices = (currentConversation.messages[i].notices ?? []) + [text]
     }
 
     /// What the latest message needs before the model answers, done without asking: pages it links are read,
@@ -1115,7 +1128,7 @@ public struct HistoryLoadTicket: Sendable {
                     switch chunk {
                     case .text(let piece): if text.count < 40_000 { text += piece }
                     case .sources(let found, _): sources = found
-                    case .reasoning: break
+                    case .reasoning, .waiting, .cutOff: break
                     }
                 }
                 return (text, sources)
@@ -1420,6 +1433,8 @@ public struct ReplyTimings: Sendable {
     public var noAnswerBudget: Duration = .seconds(60)
     /// An answer that stops arriving for this long has stalled.
     public var stall: Duration = .seconds(45)
+    /// The longest a server may keep a message in its queue, as long as it keeps saying so.
+    public var queue: Duration = .seconds(300)
     public var maxAttempts = 6
     public var tick: Duration = .milliseconds(100)
     public init() {}

@@ -561,7 +561,7 @@ async function openCustom(name, messages, instructions, signal,maxTokens,onCompl
   const model=capabilities.get(`custom:${name}`);
   const res=await customChat(target.endpoint,{model:target.model,stream:!model?.whole,messages:[{role:'system',content:instructions},...toCompat(messages,Boolean(model?.vision))],...outputOption('custom',maxTokens)},signal);
   if(!res.ok)return {ok:false,status:res.status,...(await readError(res,signal,configuration))};
-  return {ok:true,events:model?.whole?wholeEvents(res,signal,onComplete):compatEvents(res.body,signal,onComplete)};
+  return {ok:true,events:model?.whole?wholeEvents(res,signal,onComplete):compatEvents(res.body,signal,onComplete,true)};
 }
 async function* wholeEvents(res,signal,onComplete) {
   const d=await waitFor(res.json(),signal), message=d.choices?.[0]?.message || {};
@@ -601,11 +601,17 @@ function thinkSplitter() {
   };
 }
 
-async function* compatEvents(body, signal,onComplete) {
+/** `queue`: a comment means the server still has the message in line (AI Horde says the place and the wait). */
+async function* compatEvents(body, signal,onComplete,queue = false) {
   const split = thinkSplitter();
   const completion = { finished: false,onComplete };
   let inputSeen=0,outputSeen=0;
-  for await (const d of readSSE(body, { completion, signal })) {
+  for await (const d of readSSE(body, { completion, signal, comments: queue })) {
+    if (d.comment !== undefined) {
+      const number = name => Number(new RegExp(`${name}=(\\d{1,6})`).exec(d.comment)?.[1]) || 0;
+      yield { t: 'waiting', ahead: number('queue_position'), seconds: number('wait_time') };
+      continue;
+    }
     const alreadyFinished = completion.finished;
     // OpenAI-compatible responses, plus native lifecycle markers from provider gateways.
     if (d.choices?.[0]?.finish_reason || d.type === 'message_stop' || d.type === 'message-end' || d.event_type === 'message-end') finishStream(completion);

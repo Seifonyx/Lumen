@@ -224,6 +224,7 @@ import LumenCore
             }
             if let account = extra["cloudflareAccountId"] as? String, !account.isEmpty { keys[ProviderCredential.accountSlot(.cloudflare)] = account }
             if let endpoint = extra["alibabaBaseUrl"] as? String, !endpoint.isEmpty { keys[ProviderCredential.endpointSlot(.alibaba)] = endpoint }
+            if let key = fields["tavilyKey"] as? String, !key.isEmpty { keys[WebSearcher.slot] = key }
             #if DEBUG && targetEnvironment(simulator)
             DebugIntegration.record("cloud-key-read", fields: ["exists": String(snapshot.exists), "count": String(keys.keys.filter { !$0.contains(".") }.count)])
             #endif

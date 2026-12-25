@@ -46,6 +46,7 @@ public enum WebChatCodec {
         result.revisionLabel = fields["nativeVersionLabel"] as? String
         if let project = fields["projectId"] as? String, !project.isEmpty { result.projectId = project }
         if let section = fields["nativeSection"] as? String, !section.isEmpty { result.sectionId = section }
+        result.summary = ChatSummary(fields: fields["summary"])
         return result
     }
     public static func message(id: String, fields: [String: Any]) throws -> ChatMessage {
@@ -185,6 +186,8 @@ public enum WebChatCodec {
         }
         if let model = chat.selectedModelId { metadata["model"] = model }
         if let provider = chat.selectedProviderId { metadata["nativeProvider"] = provider }
+        // The newer summary wins, so one the web made meanwhile is kept.
+        if let summary = chat.summary, summary.createdAt > (ChatSummary(fields: remote?["summary"])?.createdAt ?? 0) { metadata["summary"] = summary.fields }
         return WebChatAppendPlan(metadata: metadata, messages: writes)
     }
 }

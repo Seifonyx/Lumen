@@ -13,6 +13,7 @@ struct ReplyActivityRow: View {
         case .reading: ("Reading the page", "doc.text")
         case .watching: ("Watching the video", "play.rectangle")
         case .drawing: ("Making the picture", "paintbrush")
+        case .recapping: ("Catching up on this chat", "text.line.first.and.arrowtriangle.forward")
         case .queued: ((queue ?? QueuePlace()).label, "hourglass")
         }
     }

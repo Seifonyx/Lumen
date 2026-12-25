@@ -121,6 +121,16 @@ struct ProvidersView: View {
                 Section("Connected") { ForEach(connectedProviders) { providerRow($0) } }
             }
             Section {
+                NavigationLink { SearchKeyView(connections: connections) } label: {
+                    HStack {
+                        Text("Tavily")
+                        Spacer()
+                        if connections.searchKey.isEmpty { Text("Not connected").font(.caption).foregroundStyle(LumenPalette.muted) }
+                        else { Label("On", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green) }
+                    }
+                }.accessibilityIdentifier("searchProvider")
+            } header: { Text("Web search") } footer: { Text("Lets every model search the web. 1,000 free searches a month, no card.") }
+            Section {
                 ForEach(connections.custom.endpoints) { endpoint in
                     NavigationLink { EndpointView(endpoint: endpoint, connections: connections) } label: {
                         VStack(alignment: .leading, spacing: 2) {
@@ -173,6 +183,71 @@ struct ProvidersView: View {
                 }
             }
         }.accessibilityIdentifier("provider-" + provider.rawValue)
+    }
+}
+
+/// The web search key, tried with one search when it's saved.
+private struct SearchKeyView: View {
+    @Bindable var connections: ProviderConnections
+    @State private var key = ""
+    @State private var checking = false
+    @State private var problem: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField("Tavily API key", text: $key)
+                    .textContentType(.password)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .accessibilityIdentifier("searchKeyField")
+                Button { connect() } label: {
+                    HStack {
+                        Text("Connect")
+                        if checking { Spacer(); ProgressView() }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || checking)
+                .accessibilityIdentifier("connectSearch")
+                if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+                else if !connections.searchKey.isEmpty {
+                    Label("Web search is on", systemImage: "checkmark.circle.fill").font(.footnote).foregroundStyle(.green).accessibilityIdentifier("searchConnected")
+                }
+            } header: { Text("API key") } footer: {
+                Link(destination: WebSearcher.keyPage) { Label("Get a free Tavily key", systemImage: "arrow.up.right.square") }.font(.footnote)
+            }
+            if !connections.searchKey.isEmpty {
+                Section {
+                    Button("Remove saved key", role: .destructive) { connections.setSearchKey(""); key = "" }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(LumenPalette.canvas)
+        .navigationTitle("Web search")
+        .diagnosticsScreen("search-key")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { key = connections.searchKey }
+    }
+
+    private func connect() {
+        focused = false
+        problem = nil
+        checking = true
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            defer { checking = false }
+            do { _ = try await WebSearcher(key: key).search("Tavily") } catch WebSearcher.Failure.nothingFound, WebSearcher.Failure.usedUp {
+                // The key itself is fine.
+            } catch {
+                problem = ((error as? WebSearcher.Failure) ?? .unavailable(0)).localizedDescription
+                return
+            }
+            if !connections.setSearchKey(key) { problem = "This key could not be saved in Keychain. Unlock your iPhone and try again." }
+        }
     }
 }
 

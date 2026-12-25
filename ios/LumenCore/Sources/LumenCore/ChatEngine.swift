@@ -51,6 +51,10 @@ public struct HistoryLoadTicket: Sendable {
     @ObservationIgnored public var webTools = false
     /// A connected Gemini model that can search and watch for a model that can't, when there is one.
     @ObservationIgnored public var webHelper: (@MainActor () -> ReplyAttempt?)?
+    /// Searches the web for any model, when a search key is saved.
+    @ObservationIgnored public var webSearcher: (@MainActor () -> WebSearcher?)?
+    /// A quick model with plenty of free messages, for shortening long chats.
+    @ObservationIgnored public var recapHelper: (@MainActor () -> ReplyAttempt?)?
     @ObservationIgnored public var linkReader = LinkReader()
     /// Makes the picture a message asks for, with the image provider you connected. Nil when none is connected.
     /// The parts of a project's files that fit a question. Nil without project files.
@@ -431,11 +435,11 @@ public struct HistoryLoadTicket: Sendable {
         }
         guard let model = selectedModel else { errorMessage = "Choose a connected model first."; return nil }
         guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            errorMessage = "Connect this model's provider in Settings › Router before sending."
+            errorMessage = "Connect this model's provider in Settings › Providers before sending."
             return nil
         }
-        if research && !model.isGemini && webHelper?() == nil {
-            errorMessage = "Deep research searches with Gemini. Connect a Gemini key in Providers."
+        if research && webSearcher?() == nil && !model.isGemini && webHelper?() == nil {
+            errorMessage = "Deep research needs web search. Add a free Tavily key in Settings › Providers."
             return nil
         }
         let before = currentConversation
@@ -454,6 +458,7 @@ public struct HistoryLoadTicket: Sendable {
                 if file.kind == .image, !model.supportsImages { throw AttachmentError.modelCannotReadImages }
                 return file
             }
+            guard files.reduce(0, { $0 + ($1.text?.utf8.count ?? 0) }) <= ChatAttachment.maximumMessageText else { throw AttachmentError.tooLarge }
             user.attachments = files
             user.attachmentNames = files.isEmpty ? nil : files.map(\.name)
             next.messages[next.messages.count - 1] = user
@@ -522,11 +527,16 @@ public struct HistoryLoadTicket: Sendable {
         let messages: [ChatMessage]
         let omittedMessages: Int
         let omittedAttachments: Int
+        /// Files this model could only be given part of.
+        var cutFiles: [String] = []
+        /// The part of the chat to shorten, when some of it no longer fits.
+        var toShorten: [ChatMessage] = []
     }
 
     /// Prepare the request before the caller commits the turn or clears its draft.
     private func prepareReply(for chat: Conversation, model: AIModel, newMessageID: String? = nil) throws -> ReplyContext {
-        let messages = messagesForContext(chat).filter {
+        let remaining = Recap.remaining(messagesForContext(chat), summary: chat.summary, remoteIDs: chat.remoteMessageIDs)
+        let messages = remaining.messages.filter {
             // Keep file-only assistant turns from web history.
             if $0.role != .assistant { return true }
             if case .error = $0.status { return false }
@@ -534,7 +544,7 @@ public struct HistoryLoadTicket: Sendable {
         }
         // Cap the candidate count before reading originals. Apply byte and image
         // budgets after removing unavailable historical files.
-        var candidates = try ContextWindow.select(messages: messages, maximumTextBytes: .max, maximumImages: .max).messages
+        var candidates = try ContextWindow.select(messages: messages, maximumMessages: model.messageLimit, maximumTextBytes: .max, maximumImages: .max).messages
         var omittedByMessage: [String: Int] = [:]
         for index in candidates.indices where candidates[index].id != newMessageID {
             let references = candidates[index].attachments ?? []
@@ -556,14 +566,18 @@ public struct HistoryLoadTicket: Sendable {
                 candidates[index].content = "[Earlier attachment unavailable.]"
             }
         }
-        let window = try ContextWindow.select(messages: candidates)
+        if let summary = remaining.summary { candidates.insert(Recap.block(summary), at: 0) }
+        let (window, cutFiles) = try ContextWindow.fit(candidates, budget: model.textBudget, maximumMessages: model.messageLimit + 1, maximumImages: model.imageLimit)
+        let sent = Set(window.messages.map(\.id))
+        let dropped = messages.contains { $0.role != .system && !sent.contains($0.id) }
         let loadedIDs = Set(chat.messages.map(\.id) + window.messages.map(\.id))
         let unloadedCount = chat.remoteMessageIDs?.filter { !loadedIDs.contains($0) }.count ?? 0
         // Instructions lead every request, as on the web: added after choosing the recent messages, so a long chat
         // never pushes them out. They are sent, never stored in the chat.
         let lead = leadInstructions(for: chat).map { [$0] } ?? []
-        return ReplyContext(messages: lead + window.messages, omittedMessages: messages.count - window.messages.count + unloadedCount,
-                            omittedAttachments: window.messages.reduce(0) { $0 + (omittedByMessage[$1.id] ?? 0) })
+        return ReplyContext(messages: lead + window.messages, omittedMessages: messages.filter { !sent.contains($0.id) }.count + (remaining.summary == nil ? unloadedCount : 0),
+                            omittedAttachments: window.messages.reduce(0) { $0 + (omittedByMessage[$1.id] ?? 0) },
+                            cutFiles: cutFiles, toShorten: dropped ? Recap.covered(messages) : [])
     }
 
     private func startReply(model: AIModel, apiKey: String, replyID: String, context: ReplyContext,
@@ -585,6 +599,12 @@ public struct HistoryLoadTicket: Sendable {
                 outcome = picture
             } else {
             var request = context.messages
+            if !context.cutFiles.isEmpty { note(Self.cutFile(context.cutFiles), on: replyID) }
+            if !context.toShorten.isEmpty, let recap = await shorten(context.toShorten, for: attempts[0], replyID: replyID, ticket: ticket, chatID: chatID, account: account) {
+                request.removeAll { $0.id == Recap.messageID }
+                request.insert(recap, at: 0)
+            }
+            guard owns(ticket, chatID: chatID, account: account) else { return }
             if webTools { request.insert(ChatMessage(id: "lumen-abilities", role: .system, content: ReplyAbilities.instructions()), at: 0) }
             if let projectID, let knowledge, let last = request.lastIndex(where: { $0.role == .user }) {
                 let hits = await knowledge(account, projectID, request[last].content)
@@ -599,7 +619,7 @@ public struct HistoryLoadTicket: Sendable {
             }
             var prepared: (messages: [ChatMessage], tools: ReplyTools)
             if research {
-                let helper = model.isGemini ? ReplyAttempt(model: model, apiKey: apiKey) : webHelper?()
+                let helper = model.isGemini || webSearcher?() != nil ? ReplyAttempt(model: model, apiKey: apiKey) : webHelper?()
                 var brief: [ChatMessage]?
                 if let helper {
                     brief = await runResearch(messages: request, helper: helper, replyID: replyID, ticket: ticket,
@@ -700,6 +720,7 @@ public struct HistoryLoadTicket: Sendable {
         var slowestGap = Duration.zero
         var firstWordAt: Duration?
         var retried = false
+        var searchDropped = false
         /// Time in a server's queue isn't time without an answer.
         var patience = start
         var citations: [WebCitation] = []
@@ -728,6 +749,7 @@ public struct HistoryLoadTicket: Sendable {
         }
         func launch(_ attempt: ReplyAttempt, why: String, plain: Bool = false) {
             let tools = plain ? ReplyTools.none : tools
+            let messages = ContextWindow.trimmed(messages, for: attempt.model)
             serial += 1
             launched += 1
             let id = serial
@@ -781,7 +803,18 @@ public struct HistoryLoadTicket: Sendable {
             guard let run = running.removeValue(forKey: id) else { return }
             let kind = ReplyFailure.classify(error)
             if kind == .cancelled && Task.isCancelled { return }
+            // Google's free plan refuses its own web search with a limit error: the model itself can still answer.
+            if kind == .rateLimited, tools.search, !searchDropped, run.attempt.model.isGemini {
+                searchDropped = true
+                note(Self.skippedSearch, on: replyID)
+                launch(run.attempt, why: "without search", plain: true)
+                return
+            }
             health?.noteFailure(run.attempt.model, kind)
+            if case ProviderRequestError.limited(_, let limit) = error {
+                health?.noteLimit(run.attempt.model, limit)
+                if limit.wholeProvider { deadProviders.insert(run.attempt.model.source) }
+            }
             Diagnostics.log(.reply, "attempt_failed", ["reply": reply, "model": run.attempt.model.key, "kind": "\(kind)",
                                                       "error": Diagnostics.kind(error), "afterMs": clock.now - run.started], level: .warning)
             failures.append((run.attempt.model, error))
@@ -942,9 +975,36 @@ public struct HistoryLoadTicket: Sendable {
     // MARK: Built-in tools
 
     static let cutOff = "The reply reached the server's length limit. Say “continue” for the rest."
-    static let skippedSearch = "Answered without searching the web. That needs a Gemini key in Settings › Providers."
+    static let skippedSearch = "Answered without searching the web. Add a free Tavily key in Settings › Providers."
+    static let failedSearch = "Answered without searching the web: "
     static let skippedVideo = "Answered without watching the video. That needs a Gemini key in Settings › Providers."
     static let skippedResearch = "Answered without researching the web. That needs a Gemini key in Settings › Providers."
+
+    private static func cutFile(_ names: [String]) -> String {
+        "This model could read only the first part of \(names.joined(separator: " and ")). Auto or Gemini can read more of it."
+    }
+
+    /// Shortens the earlier part of a long chat, keeps the summary with the chat, and returns it for this request.
+    /// Nil when it couldn't: the reply then goes on with the newest messages, as before.
+    private func shorten(_ messages: [ChatMessage], for attempt: ReplyAttempt, replyID: String, ticket: UUID, chatID: String, account: String) async -> ChatMessage? {
+        guard let last = messages.last else { return nil }
+        if let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) { currentConversation.messages[i].activity = .recapping }
+        // What you say to your own or an uncensored model isn't passed to another one.
+        let own = attempt.model.isOnOwnEndpoint || attempt.model.isUncensored
+        let helper = own ? attempt : recapHelper?() ?? attempt
+        let start = ContinuousClock.now
+        let prompt = Recap.prompt(messages, previous: currentConversation.summary, budget: helper.model.textBudget)
+        let text = (try? await collect(helper, prompt: prompt, tools: .none, limit: .seconds(40)))?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard owns(ticket, chatID: chatID, account: account) else { return nil }
+        if let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) { currentConversation.messages[i].activity = nil }
+        Diagnostics.log(.reply, "recap", ["reply": Diagnostics.hash(replyID), "messages": messages.count, "made": !text.isEmpty, "ms": ContinuousClock.now - start])
+        guard text.count > 40 else { return nil }
+        let summary = ChatSummary(text: String(text.prefix(20_000)), upTo: last.id, count: (currentConversation.summary?.count ?? 0) + messages.count,
+                                  model: helper.model.providerId + ":" + helper.model.id, from: currentConversation.summary?.from)
+        currentConversation.summary = summary
+        contextOmittedMessageCount = 0
+        return Recap.block(summary)
+    }
 
     private func note(_ text: String, on replyID: String) {
         guard let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
@@ -973,7 +1033,10 @@ public struct HistoryLoadTicket: Sendable {
             currentConversation.messages[i].activity = activity
         }
         let helper = model.isGemini ? nil : webHelper?()
-        if !model.isGemini && helper == nil && (search || video != nil) { note(video != nil ? Self.skippedVideo : Self.skippedSearch, on: replyID) }
+        let searcher = search ? webSearcher?() : nil
+        if !model.isGemini && helper == nil {
+            if video != nil { note(Self.skippedVideo, on: replyID) } else if search && searcher == nil { note(Self.skippedSearch, on: replyID) }
+        }
 
         if !pages.isEmpty {
             show(.reading)
@@ -1000,7 +1063,28 @@ public struct HistoryLoadTicket: Sendable {
                 }
             }
         }
-        if search {
+        var searched = false
+        if let searcher {
+            show(.searching)
+            let previous = messages[..<lastUser].last { $0.role == .user }?.content
+            do {
+                let results = try await searcher.search(WebSearcher.query(text, previous: previous))
+                searched = true
+                context.append(ChatMessage(id: "lumen-search", role: .system, content: Citations.brief(notes: WebSearcher.notes(results), sources: results.map(\.source))))
+                if owns(ticket, chatID: chatID, account: account), let i = currentConversation.messages.firstIndex(where: { $0.id == replyID }) {
+                    currentConversation.messages[i].sources = results.map(\.source)
+                }
+            } catch WebSearcher.Failure.nothingFound {
+                searched = true
+            } catch {
+                Diagnostics.log(.reply, "search_failed", ["error": Diagnostics.kind(error)], level: .warning)
+                // Without Gemini to search instead, the reply says why it didn't.
+                if !model.isGemini && helper == nil, owns(ticket, chatID: chatID, account: account) {
+                    note(Self.failedSearch + ((error as? WebSearcher.Failure) ?? .unavailable(0)).localizedDescription, on: replyID)
+                }
+            }
+        }
+        if search && !searched {
             if model.isGemini { tools.search = true; show(.searching) }
             else if let helper {
                 show(.searching)
@@ -1039,14 +1123,20 @@ public struct HistoryLoadTicket: Sendable {
         let plan = (try? await collect(helper, prompt: ResearchPlan.planPrompt(question), tools: .none, limit: .seconds(30)))?.text ?? ""
         guard owns(ticket, chatID: chatID, account: account) else { return nil }
         let queries = ResearchPlan.parse(plan, question: question)
+        let searcher = webSearcher?()
         update { $0.phase = .searching; $0.steps = queries.map { ResearchStep(query: $0) } }
         let parallel = 3
         await withTaskGroup(of: (Int, (text: String, sources: [WebSource])?).self) { group in
             var next = 0
             func search(_ index: Int) -> @Sendable () async -> (Int, (text: String, sources: [WebSource])?) {
-                let prompt = ResearchPlan.searchPrompt(question, query: queries[index])
+                let query = queries[index], gemini = helper.model.isGemini
+                let prompt = ResearchPlan.searchPrompt(question, query: query)
                 return { [weak self] in
                     guard let self else { return (index, nil) }
+                    if let searcher, let results = try? await searcher.search(query, thorough: true) {
+                        return (index, (WebSearcher.notes(results, numbered: false), results.map(\.source)))
+                    }
+                    guard gemini else { return (index, nil) }
                     return (index, try? await self.collect(helper, prompt: prompt, tools: ReplyTools(search: true), limit: .seconds(75)))
                 }
             }
@@ -1177,6 +1267,7 @@ public struct HistoryLoadTicket: Sendable {
             // or the instruction messages fetched independently of the visible page.
             merged.inheritedMessageIDs = local.inheritedMessageIDs
             merged.hydratedSystemMessages = local.hydratedSystemMessages
+            if let summary = local.summary, summary.createdAt > (remote.summary?.createdAt ?? 0) { merged.summary = summary }
             let existingIDs = local.remoteMessageIDs
             merged.historyLoaded = existingIDs == remote.remoteMessageIDs && local.remoteRevision == remote.remoteRevision ? local.historyLoaded : false
             if !(pendingMessages[remote.id] ?? []).isEmpty || pendingMetadata[remote.id] != nil {

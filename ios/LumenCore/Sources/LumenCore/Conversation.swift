@@ -21,6 +21,8 @@ public struct Conversation: Identifiable, Codable, Sendable, Equatable {
     public var projectId: String?
     /// The sidebar section this chat is kept in (`nativeSection` on the chat document), if any.
     public var sectionId: String?
+    /// The earlier part of a long chat in short (`summary` on the chat document), shared with the web.
+    public var summary: ChatSummary?
     public let createdAt: Date
     public var updatedAt: Date
 

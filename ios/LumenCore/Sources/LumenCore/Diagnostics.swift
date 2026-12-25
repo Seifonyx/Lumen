@@ -215,6 +215,7 @@ public extension Diagnostics {
             case .noAnswer: return "noAnswer"
             case .stalled: return "stalled"
             case .offline: return "offline"
+            case .limited(_, let limit): return limit.daily ? "dailyLimit" : "limit"
             case .noModelList: return "noModelList"
             case .missingSetup: return "missingSetup"
             case .emptyResponse: return "empty"

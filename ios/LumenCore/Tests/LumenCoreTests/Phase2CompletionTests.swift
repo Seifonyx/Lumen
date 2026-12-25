@@ -179,8 +179,9 @@ private actor Phase2ContextClient: AIStreamingClient {
         #expect(request.last?.content == "Follow up")
     }
 
-    @Test func oversizedLatestPromptOrAttachmentDoesNotEnterTheOutbox() async throws {
-        for useAttachment in [false, true] {
+    @Test func anOversizedLatestPromptDoesNotEnterTheOutbox() async throws {
+        // A long file is shortened for the model instead (ReliableAnswersTests).
+        for useAttachment in [false] {
             let client = Phase2ContextClient()
             let engine = ChatEngine(client: client, store: MemoryConversationStore(), attachmentStore: MemoryAttachmentStore())
             engine.selectModel(AIModel.defaults[0])

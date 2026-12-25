@@ -7,18 +7,18 @@ public enum ProviderWire: Sendable { case openAI, gemini, anthropic }
 /// directly: unlike a browser, it needs no relay to get past a provider that refuses cross-site requests.
 public enum AIProviderID: String, CaseIterable, Identifiable, Sendable {
     // Free to start: each has a free plan or free models.
-    case gemini, groq, cerebras, openrouter, sambanova, cloudflare, mistral, cohere, nvidia, huggingface
+    case gemini, groq, openrouter, sambanova, cloudflare, mistral, cohere, nvidia, huggingface
     case zai, siliconflow, scaleway, ovh
-    // Paid per use, or by subscription.
-    case openai, anthropic, xai, deepseek, perplexity, moonshot, together, fireworks, deepinfra, novita, hyperbolic
+    // Paid per use, or by subscription. (Cerebras: a month's trial credit, after adding a card.)
+    case cerebras, openai, anthropic, xai, deepseek, perplexity, moonshot, together, fireworks, deepinfra, novita, hyperbolic
     case nebius, chutes, featherless, venice, baseten, alibaba, aion
     /// The servers you added yourself (`CustomEndpoint`), each with its own address and key.
     case custom
 
     /// The providers with one key and a fixed address: what every list of providers shows.
     public static let allCases: [AIProviderID] = [
-        .gemini, .groq, .cerebras, .openrouter, .sambanova, .cloudflare, .mistral, .cohere, .nvidia, .huggingface,
-        .zai, .siliconflow, .scaleway, .ovh, .openai, .anthropic, .xai, .deepseek, .perplexity, .moonshot, .together,
+        .gemini, .groq, .openrouter, .sambanova, .cloudflare, .mistral, .cohere, .nvidia, .huggingface,
+        .zai, .siliconflow, .scaleway, .ovh, .cerebras, .openai, .anthropic, .xai, .deepseek, .perplexity, .moonshot, .together,
         .fireworks, .deepinfra, .novita, .hyperbolic, .nebius, .chutes, .featherless, .venice, .baseten, .alibaba, .aion,
     ]
 
@@ -151,7 +151,7 @@ public enum AIProviderID: String, CaseIterable, Identifiable, Sendable {
     /// are ever raced against a slow first choice, so a backup started early can never cost money.
     public var freeTier: Bool {
         switch self {
-        case .gemini, .groq, .cerebras, .openrouter, .sambanova, .cloudflare, .scaleway, .ovh, .siliconflow, .zai: true
+        case .gemini, .groq, .openrouter, .sambanova, .cloudflare, .scaleway, .ovh, .siliconflow, .zai: true
         default: false
         }
     }

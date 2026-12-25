@@ -24,7 +24,7 @@ public extension AIModel {
     var thinks: Bool { ModelProfileCache.value(self, "thinks") { () -> Bool in
         if let thinking { return thinking }
         let name = id.lowercased()
-        if providerId == "gemini" { return name.range(of: #"^gemini-([3-9]|2\.5|flash|pro)"#, options: .regularExpression) != nil }
+        if providerId == "gemini" { return name.range(of: #"^gemini-(?!1\.|2\.0)"#, options: .regularExpression) != nil }
         return name.range(of: #"gpt-oss|qwen-?3|deepseek.*(r1|reasoner)|reason|think|qwq|magistral|(^|[-/])o[1-9]([-/]|$)"#, options: .regularExpression) != nil
     } }
 
@@ -43,6 +43,9 @@ public extension AIModel {
     var strength: Double { ModelProfileCache.value(self, "strength") { () -> Double in
         let n = lowerName, p = parameters
         let known: [(String, Double)] = [
+            (#"gemini[\w.-]*(carbon|neon)"#, 9.6),
+            (#"gemini-helium"#, 9.0),
+            (#"gemini[\w.-]*hydrogen"#, 8.7),
             (#"claude[\w.-]*(opus|sonnet-[4-9]|[4-9][\w.-]*sonnet)|gpt-5(\.\d+)?($|[^-\w]|-(?!mini|nano))|gemini-([3-9][\d.]*)-pro|grok-[4-9](?!.*(mini|fast))"#, 9.5),
             (#"claude[\w.-]*sonnet|gemini-2\.5-pro|gemini-pro-latest|o[3-9](-pro)?($|[^-\w])"#, 9.2),
             (#"kimi-k2|deepseek[\w.-]*(r1|v3|v4|chat|reasoner)|o[3-9]-mini|o4-mini"#, 8.7),
@@ -79,7 +82,7 @@ public extension AIModel {
     internal var codes: Double { ModelProfileCache.value(self, "codes") { () -> Double in
         if isCoder { return 1 }
         if lowerName.range(of: #"claude[\w.-]*(sonnet|opus)|gpt-5(?![\w.-]*(mini|nano))|gemini-[3-9][\d.]*-pro|kimi-k2|grok-[4-9](?![\w.-]*(mini|fast))"#, options: .regularExpression) != nil { return 1 }
-        return lowerName.range(of: #"kimi-k2|glm-(4\.[5-9]|[5-9])|gpt-oss|gpt-(4\.[1-9]|[5-9])|claude[\w.-]*(sonnet|opus)|deepseek[\w.-]*(v3|v4|chat)|gemini-([3-9][\d.]*|2\.5)-pro|qwen-?3|grok-[4-9]|o[3-9]"#, options: .regularExpression) != nil ? 0.6 : 0.15
+        return lowerName.range(of: #"kimi-k2|glm-(4\.[5-9]|[5-9])|gpt-oss|gpt-(4\.[1-9]|[5-9])|claude[\w.-]*(sonnet|opus)|deepseek[\w.-]*(v3|v4|chat)|gemini-([3-9][\d.]*|2\.5)-pro|gemini[\w.-]*(helium|hydrogen|neon|carbon)|qwen-?3|grok-[4-9]|o[3-9]"#, options: .regularExpression) != nil ? 0.6 : 0.15
     } }
     /// Strong outside English (Arabic especially).
     internal var languages: Double { ModelProfileCache.value(self, "languages") { () -> Double in

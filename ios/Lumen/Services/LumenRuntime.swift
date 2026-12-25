@@ -53,9 +53,21 @@ import LumenCore
         #else
         engine.webTools = true
         #endif
-        engine.webHelper = { [weak connections] in
+        engine.webHelper = { [weak connections, weak engine] in
             guard let connections else { return nil }
-            return Self.webHelper(connections)
+            return Self.webHelper(connections, health: engine?.health?.snapshot() ?? .empty)
+        }
+        engine.webSearcher = { [weak connections] in
+            guard let key = connections?.searchKey, !key.isEmpty else { return nil }
+            return WebSearcher(key: key)
+        }
+        engine.recapHelper = { [weak connections, weak engine] in
+            guard let connections else { return nil }
+            // Google's light models allow the most free messages a day and read a long chat whole.
+            let health = engine?.health?.snapshot() ?? .empty
+            let light = connections.usableModels.filter { $0.providerId == "gemini" && $0.id.contains("flash-lite") && !health.isCooling($0) }.max { $0.id < $1.id }
+            guard let light, let key = connections.key(for: light) else { return nil }
+            return ReplyAttempt(model: light, apiKey: key)
         }
         let knowledge = self.knowledge
         engine.knowledge = { account, project, question in
@@ -93,8 +105,8 @@ import LumenCore
 
     /// The Gemini model that searches and watches for models that can't: a current Flash (fast, and on Google's free
     /// plan), else any Gemini model with a key.
-    static func webHelper(_ connections: ProviderConnections) -> ReplyAttempt? {
-        let gemini = connections.usableModels.filter {
+    static func webHelper(_ connections: ProviderConnections, health: ModelHealthSnapshot = .empty) -> ReplyAttempt? {
+        let gemini = connections.usableModels.filter { !health.isCooling($0) && ModelLineup.isFree($0) }.filter {
             let id = $0.id.lowercased()
             return $0.providerId == "gemini" && id.hasPrefix("gemini-") && !id.contains("image") && !id.contains("tts")
         }

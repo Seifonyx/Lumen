@@ -448,6 +448,7 @@ struct ModelTray: View {
         let selected = modelInUse?.id == model.id && modelInUse?.providerId == model.providerId
         let starred = favourites.contains(model.key)
         let measured = health.measured(model)
+        let back = health.limitedUntil(model)
         let fast = ModelFilter.fast.includes(model, health: health, favourites: favourites)
         return Button { choose(model) } label: {
             HStack(spacing: 12) {
@@ -468,7 +469,13 @@ struct ModelTray: View {
                                     free: model.isFree && model.providerId != AIProviderID.custom.rawValue)
                 }
                 Spacer(minLength: 6)
-                if let measured {
+                if let back {
+                    // Its free messages are used up: when they come back.
+                    Text("Back " + UsageLimit(until: back, daily: true).when())
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(LumenPalette.muted)
+                        .accessibilityLabel("Free messages used up, back " + UsageLimit(until: back, daily: true).when())
+                } else if let measured {
                     // How quickly it started answering on this iPhone, measured, not advertised.
                     Text(measured < 10 ? String(format: "%.1f s", measured) : String(format: "%.0f s", measured))
                         .font(.caption.weight(.medium).monospacedDigit())

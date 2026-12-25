@@ -31,6 +31,7 @@ const PrismLayouts = lazy(() => import('./PrismLayouts'));
 // Routing settings (priority, switching, fallback order, model health) are the same component Settings uses.
 const RoutingSettings = lazy(() => import('./SettingsModal').then((m) => ({ default: m.ModelsTab })));
 const KeysPanel = lazy(() => import('./SettingsModal').then((m) => ({ default: m.KeysPanel })));
+const SearchKey = lazy(() => import('./SettingsModal').then((m) => ({ default: m.SearchKey })));
 const CustomEndpoints = lazy(() => import('./SettingsModal').then((m) => ({ default: m.CustomEndpoints })));
 const KeySafety = lazy(() => import('./SettingsModal').then((m) => ({ default: m.KeySafety })));
 const RoutingInsight = lazy(() => import('./RoutingInsight'));
@@ -173,7 +174,7 @@ function Providers({ preferred, phone, searchHost }: { preferred?: string; openD
           <ul className="sb-grid">{rows.map((p) => <ProviderTile key={p.id} p={p} onOpen={() => open(p.id)} />)}</ul>
         </section>
       ))}
-      {!query && filter === 'all' && <Suspense fallback={null}><CustomEndpoints /></Suspense>}
+      {!query && filter === 'all' && <Suspense fallback={null}><SearchKey /><CustomEndpoints /></Suspense>}
       {!visible.length && <div className="rc-empty"><p>No providers match.</p><button type="button" className="rc-link" onClick={() => { setQuery(''); setFilter('all'); input.current?.focus(); }}>Reset provider filters</button></div>}
     </section>
   );

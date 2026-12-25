@@ -12,7 +12,7 @@ import Testing
         #expect(try store.load(id: "safe-id", accountID: "a").text == "Nutrition notes")
         #expect(throws: (any Error).self) { try store.load(id: "safe-id", accountID: "b") }
         #expect(throws: AttachmentError.self) { try store.load(id: "../unsafe", accountID: "a") }
-        let large = ChatAttachment(name: "large.txt", kind: .text, mime: "text/plain", text: String(repeating: "a", count: 60_001))
+        let large = ChatAttachment(name: "large.txt", kind: .text, mime: "text/plain", text: String(repeating: "a", count: ChatAttachment.maximumText + 201))
         #expect(throws: AttachmentError.self) { try store.save(large, accountID: "a") }
     }
 

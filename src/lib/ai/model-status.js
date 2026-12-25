@@ -32,7 +32,7 @@ export function isRetiredModel(id) {
 // API catalogue membership does not imply free-tier access. Reviewed against Google pricing.
 // https://ai.google.dev/gemini-api/docs/pricing
 export function isExcludedModel(id) {
-  return isRetiredModel(id) || /^gemini:(?:gemini-3\.1-pro-preview(?:-|$)|gemini-pro-latest$)/.test(id);
+  return isRetiredModel(id) || /^gemini:(?:gemini-3\.1-pro-preview(?:-|$)|gemini-pro-latest$|gemini-(?:\d+-)?(?:carbon|neon|argon)(?:-|$))/.test(id);
 }
 
 /** Only explicit model-level failures qualify, never key errors, overload or ordinary quota. */

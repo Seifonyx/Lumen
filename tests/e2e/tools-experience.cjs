@@ -67,7 +67,7 @@ for(const width of (process.env.TOOLS_WIDTHS||'320,390,430,1440').split(',').map
  assert.deepEqual(errors,[]);await ctx.close();results.push({width,theme,passed:true});console.log('PASS Tools',before?'before':'after',engine,width,theme);
  if(!before&&(width===390||width===1440)){
   const none=await open({width,theme,keys:{geminiKey:''}});
-  assert.match(await none.page.getByRole('region',{name:'Tool readiness'}).innerText(),/No Gemini key[\s\S]*needed for 5 tools/);
+  assert.match(await none.page.getByRole('region',{name:'Tool readiness'}).innerText(),/No Tavily or Gemini key[\s\S]*needed for Deep research and Web search[\s\S]*No Gemini key[\s\S]*needed for 3 tools/);
   await shot(none.page,`${width}-${theme}-no-keys.png`);assert.deepEqual(none.errors,[]);await none.ctx.close();
   const busy=await open({width,theme,extra:{assistants:dense}});
   await busy.page.getByRole('group',{name:'Tool areas'}).getByRole('button',{name:'Assistants',exact:true}).click();

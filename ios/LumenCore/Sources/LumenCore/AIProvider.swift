@@ -103,14 +103,17 @@ public enum ProviderRequestError: Error, LocalizedError, Sendable {
     case noAnswer(String), stalled(String)
     /// Your own endpoint can't be reached, or answers without a model list.
     case offline(String), noModelList(String)
+    /// A limit the provider explained: when it lifts, and whether it's the day's.
+    case limited(String, UsageLimit)
     public var errorDescription: String? {
         switch self {
         case .unsupportedProvider: "This provider is not available in this version."
         case .invalidResponse: "The provider returned an unreadable response. Try again."
         case .emptyResponse: "The provider returned no reply. Try another model."
         case .responseTooLarge: "The provider response exceeded the supported size."
-        case .missingSetup(let provider): "\(provider) needs more setup. Open it in Settings › Router."
+        case .missingSetup(let provider): "\(provider) needs more setup. Open it in Settings › Providers."
         case .noAnswer(let provider): "\(provider) didn't start answering in time."
+        case .limited(let provider, let limit): limit.message(provider)
         case .offline(let name): "\(name) is offline. Check that its server and tunnel are running and its address is current."
         case .noModelList(let name): "\(name) answered, but there's no model list at this address. Most end in /v1."
         case .stalled(let provider): "\(provider) stopped sending the reply. Try again."
@@ -338,6 +341,8 @@ final class ProviderStreamHandler: @unchecked Sendable {
     private let whole: Bool
     private var body = Data()
     private(set) var responded = false
+    /// A 429's response: its body, read next, says when the limit lifts.
+    private var refusal: HTTPURLResponse?
     private let started = Date()
     private var events = 0
     private let continuation: AsyncThrowingStream<ReplyChunk, Error>.Continuation
@@ -360,12 +365,14 @@ final class ProviderStreamHandler: @unchecked Sendable {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         responded = true
         if (200...299).contains(status) { return true }
+        if status == 429 { refusal = response as? HTTPURLResponse; return true }
         finish(provider == .custom && EndpointHealth.down(status) ? ProviderRequestError.offline(name) : ProviderRequestError.http(status, name))
         return false
     }
 
     func receive(_ data: Data) {
         guard !finished else { return }
+        if refusal != nil { if body.count < 65_536 { body.append(data) }; return }
         if whole {
             body.append(data)
             if body.count > 8_000_000 { finish(ProviderRequestError.responseTooLarge) }
@@ -380,6 +387,11 @@ final class ProviderStreamHandler: @unchecked Sendable {
 
     func complete(_ error: (any Error)?) {
         guard !finished else { return }
+        if let refusal {
+            let limit = UsageLimit.read(provider, body: try? JSONSerialization.jsonObject(with: body)) { refusal.value(forHTTPHeaderField: $0) }
+            finish(limit.map { ProviderRequestError.limited(name, $0) } ?? ProviderRequestError.http(429, name))
+            return
+        }
         if let error {
             finish(provider == .custom && !responded && EndpointHealth.down(error) ? ProviderRequestError.offline(name) : error)
             return
@@ -421,6 +433,9 @@ final class ProviderStreamHandler: @unchecked Sendable {
             }
             if let failure = json["error"] {
                 // OpenRouter and others report a limit or outage inside the stream: keep its status, never its text.
+                if let limit = UsageLimit.read(provider, body: json), ((failure as? [String: Any])?["code"] as? Int) == 429 {
+                    throw ProviderRequestError.limited(name, limit)
+                }
                 let code = ((failure as? [String: Any])?["code"] as? Int) ?? ((failure as? [String: Any])?["status"] as? Int)
                 throw code.map { ProviderRequestError.http($0, name) } ?? ProviderRequestError.invalidResponse
             }

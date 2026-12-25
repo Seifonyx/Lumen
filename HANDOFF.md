@@ -1,6 +1,6 @@
 # Lumen handoff
 
-Updated 2026-12-24. Supersedes every earlier checkpoint in this file.
+Updated 2026-12-25. Supersedes every earlier checkpoint in this file.
 
 ## What Lumen is
 
@@ -13,6 +13,14 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
+- **In progress: 0.13.0 "Answers you can rely on" + web (PR #195, `native/reliable-0.13.0`). Update 1 of the owner-approved plan (2026-12-25).**
+  - Why: Google's pricing page says search grounding is "not available" on the free tier for its current chat models; the iPhone capped every request at 48 KB; daily limits weren't tracked; `gemini-helium` (free, 2026-12-18) was marked paid and weak; Cerebras has no lasting free plan.
+  - Web search: `WebSearch.swift` / `src/lib/web-search.ts` call `api.tavily.com` with the owner's key (approved endpoint), only the search words. Used for any model and for deep research; Gemini's own search is the fallback, and a refusal of it (429) retries without search. The key: Keychain slot `tavily`; account field `tavilyKey`, written by the web only. A key added on the iPhone isn't uploaded, like the others.
+  - Limits: `UsageLimit` reads 429 bodies (Google, Groq, OpenRouter) and `ModelHealth` keeps `limits` across launches. Auto and layouts skip such models; the tray shows "Back 10:00".
+  - Reading: `AIModel.textBudget` per model (Gemini 600 KB, Groq 20 KB for its 8K tokens a minute); `ContextWindow.fit`/`trimmed`. `OfficeReader` (own unzip) reads docx/xlsx/pptx; scanned PDF pages go through Vision on the phone (English, Arabic). Files up to 30 MB, 400 KB of text each, 700 KB per message.
+  - Long chats: `Recap` writes the web's `summary` on the chat document.
+  - Checks so far: 279 core tests, web type check, unit tests, audit and size budgets; the web search flow in the local preview with stand-ins. No real Tavily key has been used; OCR and the new screens haven't run on a phone.
+  - Next: CI, merge while the PR run is open or fully green, verify the release, deploy the web (canvas). Then Update 2 (maths, coloured code, chat titles, live previews) and Update 3 (Gemini Live voice).
 - **Released: 0.12.1 "Waiting in line" + web (PR #192, version fix PR #193, merge 00a4050b, `native-ios-v0.12.1`; feed and IPA match, sha256 e6119d37a8…, 9076009 bytes; web deployed as canvas from 259797bf, Deploy run 51630026192, live entry index-BEDp8Kow.js).** The owner wants a strong uncensored model for free (no card, no credit; saved as a standing rule). AI Horde (`https://oai.aihorde.net/v1`, public guest key `0000000000`) is the one that fits: volunteers' GPUs, uncensored text allowed, 40-90 s or more in line, about 512 tokens per reply, and volunteers could read messages. Kaggle's use policy rules it out; Modal needs a card (dropped).
   - An SSE comment from an own endpoint means "still in line": `ReplyChunk.waiting(QueuePlace)` and the web's `waiting` event restart the time limits, up to 5 minutes (`ReplyTimings.queue`, `timeouts.queueMs`), and show the place. Other providers' comments change nothing. `ReplyChunk.cutOff` adds the length-limit notice the web already had.
   - Checks: 262 core tests, web type check and unit tests; the web app in the local preview against the live AI Horde. Unverified on the phone.

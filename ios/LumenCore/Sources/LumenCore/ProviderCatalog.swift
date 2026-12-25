@@ -96,7 +96,7 @@ public struct ProviderCatalog: Sendable {
     private static let skip = #"whisper|tts|playai|orpheus|guard|safeguard|distil|compound|embed|rerank|transcribe|realtime|moderation|-audio|image-gen|dall-e|sora"#
     private static let openAISkip = #"realtime|audio|transcribe|tts|image|search-api|instruct|-pro\b|codex|deep-research|computer-use|moderation|embedding"#
     private static let nvidiaSkip = #"content-safety|video-detector|ising-calibration|nemotron-parse|nvclip|deplot|(^|/)riva-|(^|[-/])reward(-|$)"#
-    private static let geminiSkip = #"tts|image|imagen|embedding|aqa|veo|lyria|robotics|computer-use|transcribe|antigravity|deep-research|live|audio|nano-banana|omni"#
+    private static let geminiSkip = #"tts|decision|embed|image|imagen|embedding|aqa|veo|lyria|robotics|computer-use|transcribe|antigravity|deep-research|live|audio|nano-banana|omni"#
 
     private static func matches(_ text: String, _ pattern: String) -> Bool {
         text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
@@ -118,10 +118,12 @@ public struct ProviderCatalog: Sendable {
             let id = full.hasPrefix("models/") ? String(full.dropFirst(7)) : full
             guard !matches(id, geminiSkip) else { return nil }
             let gemma = id.lowercased().contains("gemma")
+            // Everything since 2.5 thinks and can search, whatever it is called: Google names some models without a number.
+            let current = !matches(id, #"^gemini-(1\.|2\.0)"#)
             return AIModel(id: id, name: item["displayName"] as? String ?? id, providerId: provider.rawValue,
                            contextWindow: item["inputTokenLimit"] as? Int,
-                           vision: !matches(id, #"^gemma-?(2|3-(1b|270m)(-|$))"#), thinking: !gemma && matches(id, #"^gemini-([3-9]|2\.5|flash|pro)"#),
-                           search: !gemma && matches(id, #"^gemini-([3-9]|2\.5|flash|pro)"#), preview: matches(id, "preview|exp"))
+                           vision: !matches(id, #"^gemma-?(2|3-(1b|270m)(-|$))"#), thinking: !gemma && current,
+                           search: !gemma && current, preview: matches(id, "preview|exp"))
         case .openrouter:
             // Free models only, as on the web: the key never runs up a bill through Auto.
             guard let id = item["id"] as? String, let pricing = item["pricing"] as? [String: Any],

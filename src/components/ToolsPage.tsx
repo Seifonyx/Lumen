@@ -83,9 +83,10 @@ export default function ToolsPage({ onClose, initial = 'research', newAssistant 
   const s = useStore.getState();
 
   const tools: Tool[] = useMemo(() => [
-    { id: 'research', lands: 'New chat', section: 'research', name: 'Deep research', text: 'Several web searches, read and turned into one cited report.', icon: <Telescope size={20} />, needs: 'Gemini key', ready: gemini, run: () => composerMode('research') },
+    { id: 'research', lands: 'New chat', section: 'research', name: 'Deep research', text: 'Several web searches, read and turned into one cited report.', icon: <Telescope size={20} />, needs: 'Tavily or Gemini key', ready: gemini || Boolean(keys.tavily), run: () => composerMode('research') },
     { id: 'ask', lands: 'Searches your chats', section: 'research', name: 'Ask your chats', text: 'Find what you talked about, even in other words, and get an answer from it.', icon: <Sparkles size={20} />, needs: 'Gemini key', ready: gemini, run: () => { s.setUi({ page: null, sidebarOpen: true }); setTimeout(() => document.querySelector<HTMLInputElement>('#chat-search')?.focus(), 350); } },
-    { id: 'web', lands: 'Applies to every reply', toggle: { on: Boolean(settings.webSearch) }, section: 'research', name: 'Web search', text: 'Let replies look things up on Google.', icon: <Globe size={20} />, needs: 'Gemini key', ready: gemini, state: settings.webSearch ? 'On' : 'Off', run: () => { s.updateSettings({ webSearch: !settings.webSearch }); s.toast(settings.webSearch ? 'Web search off.' : 'Web search on for your messages.', 'success'); } },
+    // With a search key, searching happens by itself when a question needs it.
+    ...(keys.tavily ? [] : [{ id: 'web', lands: 'Applies to every reply', toggle: { on: Boolean(settings.webSearch) }, section: 'research', name: 'Web search', text: 'Let replies look things up on Google.', icon: <Globe size={20} />, needs: 'Tavily or Gemini key', ready: gemini, state: settings.webSearch ? 'On' : 'Off', run: () => { s.updateSettings({ webSearch: !settings.webSearch }); s.toast(settings.webSearch ? 'Web search off.' : 'Web search on for your messages.', 'success'); } } as Tool]),
     { id: 'page', lands: 'Prepares a message', section: 'research', name: 'Read a web page', text: 'Bring a page’s text into the chat to summarize or ask about.', icon: <FileSearch size={20} />, run: () => library('tools:reader') },
     { id: 'youtube', lands: 'Prepares a message', section: 'research', name: 'Summarize a YouTube video', text: 'Main points and timestamps from a public video.', icon: <PlayCircle size={20} />, needs: 'Gemini key', ready: gemini, run: () => library('tools:youtube') },
     { id: 'canvas', lands: 'Opens beside a new chat', section: 'create', name: 'Document canvas', text: 'Write and edit a document side by side with the chat.', icon: <Pencil size={20} />, run: () => { if (CANVAS_SHELL) navigateScreen!(() => { s.setUi({ page: null }); s.newChat(); s.openCanvas(); }); else { s.setUi({ page: null }); s.newChat(); setTimeout(() => useStore.getState().openCanvas(), 0); } } },
@@ -145,7 +146,7 @@ export default function ToolsPage({ onClose, initial = 'research', newAssistant 
     return (
       <ToolPicker
         tools={tools.map((t) => ({ ...t, text: SHORT[t.id] || t.text, run: t.run && (t.toggle ? t.run : t.needs && !t.ready ? setUpKeys : launch(t.run)) }))}
-        keys={[{ name: 'Gemini', ready: gemini, rejected: geminiRejected, uses: keyFor('Gemini key') }, { name: 'Cloudflare or Hugging Face', ready: Boolean(imageProvider(keys)), uses: keyFor(IMAGE_KEY) }]}
+        keys={[{ name: 'Tavily or Gemini', ready: gemini || Boolean(keys.tavily), uses: keyFor('Tavily or Gemini key') }, { name: 'Gemini', ready: gemini, rejected: geminiRejected, uses: keyFor('Gemini key') }, { name: 'Cloudflare or Hugging Face', ready: Boolean(imageProvider(keys)), uses: keyFor(IMAGE_KEY) }]}
         mine={settings.assistants || []} builtins={BUILTIN_ASSISTANTS}
         query={query} setQuery={setQuery} area={area!} setArea={setArea}
         onStartAssistant={(a) => replaceScreen!(() => { fresh(); s.startAssistant(a); s.setUi({ page: null }); })}

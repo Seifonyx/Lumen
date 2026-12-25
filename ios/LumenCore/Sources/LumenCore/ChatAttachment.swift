@@ -4,9 +4,9 @@ public enum AttachmentError: Error, LocalizedError, Sendable {
     case invalid, tooLarge, unsupported, unavailable, modelCannotReadImages, tooMany
     public var errorDescription: String? {
         switch self {
-        case .invalid: "This attachment could not be read. Choose a valid image or UTF-8 text file."
-        case .tooLarge: "Use an image under 600 KB after resizing, or text under 60 KB. Split larger documents before attaching."
-        case .unsupported: "This file type cannot be used here yet. Attach an image, UTF-8 text, or a PDF with selectable text."
+        case .invalid: "This file could not be read. It may be damaged or protected with a password."
+        case .tooLarge: "This is too large to attach. Files can be up to 30 MB, with up to \(ChatAttachment.maximumMessageText / 1000) KB of text in one message."
+        case .unsupported: "This file type can't be read yet. Attach a photo, PDF, Word, Excel, PowerPoint or text file."
         case .unavailable: "An attachment is unavailable on this iPhone. Reconnect and reopen the chat, or attach the file again."
         case .modelCannotReadImages: "This model does not support image input. Choose a supported vision model before sending."
         case .tooMany: "Attach up to four files per message."
@@ -16,6 +16,9 @@ public enum AttachmentError: Error, LocalizedError, Sendable {
 
 public struct ChatAttachment: Identifiable, Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable { case image, text, unsupported }
+    /// A longer file keeps its beginning. A chat message is stored as one record of at most 1 MB, files included.
+    public static let maximumText = 400_000
+    public static let maximumMessageText = 700_000
     public let id: String
     public let name: String
     public let kind: Kind
@@ -28,6 +31,11 @@ public struct ChatAttachment: Identifiable, Codable, Sendable, Equatable {
     public init(id: String = UUID().uuidString, name: String, kind: Kind, mime: String, text: String? = nil, data: Data? = nil, size: Int? = nil) {
         self.id = id; self.name = name; self.kind = kind; self.mime = mime; self.text = text; self.data = data
         self.size = size ?? data?.count ?? text?.utf8.count ?? 0
+    }
+    /// A file's text, cut to what a message can hold.
+    public static func fitting(_ text: String) -> String {
+        guard text.utf8.count > maximumText else { return text }
+        return String(decoding: text.utf8.prefix(maximumText), as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "\u{FFFD}")) + "\n[… the rest of this file was too long to attach]"
     }
     public static func extractedTextName(_ name: String) -> String {
         let base = String(name.prefix(156))
@@ -42,7 +50,7 @@ public struct ChatAttachment: Identifiable, Codable, Sendable, Equatable {
         switch kind {
         case .text:
             if requireContent && (text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false) { throw AttachmentError.unavailable }
-            if (text?.utf8.count ?? 0) > 60_000 { throw AttachmentError.tooLarge }
+            if (text?.utf8.count ?? 0) > Self.maximumText + 200 { throw AttachmentError.tooLarge }
         case .image:
             guard ["image/jpeg", "image/png"].contains(mime) else { throw AttachmentError.unsupported }
             guard size <= 600_000, (data?.count ?? 0) <= 600_000 else { throw AttachmentError.tooLarge }

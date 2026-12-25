@@ -30,11 +30,11 @@ public struct ModelLayout: Codable, Identifiable, Equatable, Hashable, Sendable 
         models.compactMap { key in connected.first { $0.key == key } }.filter { !needsImages || $0.supportsImages }
     }
 
-    /// Without your endpoints that were just found offline, so a layout doesn't wait for them again on every
-    /// message. When nothing else is left they're tried after all.
+    /// Without your endpoints that were just found offline and models whose allowance is used up, so a layout
+    /// doesn't ask them again on every message. When nothing else is left they're tried after all.
     public func reachable(in connected: [AIModel], needsImages: Bool = false, health: ModelHealthSnapshot, now: Date = Date()) -> [AIModel] {
         let all = available(in: connected, needsImages: needsImages)
-        let up = all.filter { !$0.isOnOwnEndpoint || !(health.coolingProviders[$0.source].map { $0 > now } ?? false) }
+        let up = all.filter { health.limitedUntil($0, at: now) == nil }.filter { !$0.isOnOwnEndpoint || !(health.coolingProviders[$0.source].map { $0 > now } ?? false) }
         return up.isEmpty ? all : up
     }
 

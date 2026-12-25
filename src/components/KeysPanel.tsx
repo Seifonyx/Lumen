@@ -6,13 +6,14 @@ import type { ApiKeys } from '../lib/firebase';
 import { useStore } from '../store';
 import { CustomEndpoints, OpenRouterModels } from './CustomModels';
 import KeySafety from './KeySafety';
+import SearchKey from './SearchKey';
 import ProviderConnections, { type MainProvider } from './ProviderConnections';
 
 const KEY_FIELDS: { id: 'gemini' | 'openrouter' | 'groq' | 'cerebras' | 'github'; label: string; placeholder: string; link: string; hint: string; linkText?: string }[] = [
   { id: 'gemini', label: 'Google AI Studio (Gemini)', placeholder: 'AIza…', link: 'https://aistudio.google.com/apikey', hint: 'Best all-rounder: reads images and PDFs, searches the web.' },
   { id: 'openrouter', label: 'OpenRouter', placeholder: 'sk-or-…', link: 'https://openrouter.ai/keys', hint: 'Dozens of free open models (DeepSeek, Qwen, Llama…).' },
   { id: 'groq', label: 'Groq', placeholder: 'gsk_…', link: 'https://console.groq.com/keys', hint: 'Very fast answers (Llama, GPT-OSS, Qwen). Generous free limits.' },
-  { id: 'cerebras', label: 'Cerebras', placeholder: 'csk-…', link: 'https://cloud.cerebras.ai/platform', hint: 'The fastest replies; about 1 million free tokens a day.' },
+  { id: 'cerebras', label: 'Cerebras', placeholder: 'csk-…', link: 'https://cloud.cerebras.ai/platform', hint: 'Very fast replies. A month of trial credit after adding a card, then paid per use.' },
   {
     id: 'github',
     label: 'GitHub (for coding)',
@@ -86,6 +87,7 @@ export default function KeysPanel({ provider }: { provider?: string } = {}) {
         </button>
       </div>}
 
+      {!provider && <SearchKey />}
       {!provider && <CustomEndpoints />}
       {(!provider || provider === 'openrouter') && <OpenRouterModels />}
 

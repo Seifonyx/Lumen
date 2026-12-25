@@ -60,6 +60,7 @@ export default function Composer({ model, meter, modelPicker }: ComposerProps) {
   const addMemory = useStore((s) => s.addMemory);
   const setUi = useStore((s) => s.setUi);
   const settings = useStore((s) => s.settings);
+  const ownSearch = useStore((s) => Boolean(s.keys.tavily));
   const catalog = useStore((s) => s.catalog);
   const updateSettings = useStore((s) => s.updateSettings);
   const currentId = useStore((s) => s.currentId);
@@ -603,7 +604,7 @@ export default function Composer({ model, meter, modelPicker }: ComposerProps) {
             </button>
           )}
           {modelPicker}
-          {settings.webSearch && searchAvailable && (
+          {settings.webSearch && searchAvailable && !ownSearch && (
             <span className="composer-chip">
               <Globe size={14} /> Search
               <button type="button" className="icon-btn xs" aria-label="Turn off web search" onClick={() => updateSettings({ webSearch: false })}><X size={12} /></button>

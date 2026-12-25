@@ -50,9 +50,9 @@ public enum ModelLineup {
         // Only its free models are listed; one added by ID costs money unless it says otherwise.
         case .openrouter: return model.addedByHand != true || id.hasSuffix(":free")
         case .custom: return true // your own server
-        case .groq, .cerebras, .sambanova, .cloudflare: return true
-        // Google's free tier covers Flash, Flash-Lite and Gemma; Pro models need billing.
-        case .gemini: return !id.contains("pro") && (id.contains("flash") || id.contains("gemma"))
+        case .groq, .sambanova, .cloudflare: return true
+        // Google's free plan covers its everyday models; the largest ones need billing (checked 2026-12-25).
+        case .gemini: return id.range(of: "pro|carbon|neon|argon", options: .regularExpression) == nil
         case .zai: return id.contains("flash")
         default: return false
         }

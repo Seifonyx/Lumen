@@ -17,6 +17,8 @@ public enum MessageStatus: Codable, Sendable, Equatable {
 /// Work a reply does before it starts answering, shown in its place until the first word.
 public enum ReplyActivity: String, Codable, Sendable {
     case searching, reading, watching, drawing
+    /// Shortening the earlier part of a long chat.
+    case recapping
     /// In line for a free server (`QueuePlace`).
     case queued
 }

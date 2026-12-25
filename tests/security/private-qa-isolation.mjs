@@ -276,7 +276,10 @@ try {
     'src/lib/ai/health.js', 'src/lib/ai/provider-config.js', 'src/lib/ai/providers.js', 'src/lib/ai/recovery.js',
     'src/lib/helper-routing.ts', 'src/lib/layout-policy.ts', 'src/lib/research.ts', 'src/lib/routing.ts',
     // Owner-approved 2026-12-24: own endpoints' stream comments are read as a place in their queue. No new request.
-    'src/lib/ai/http.js', 'src/lib/api.ts'];
+    'src/lib/ai/http.js', 'src/lib/api.ts',
+    // Web search with the owner's own Tavily key (owner-approved 2026-12-25): one new address, api.tavily.com, given only
+    // the search words; the key is an account field beside the GitHub token (`tavilyKey`, pinned files below).
+    'src/lib/web-search.ts', 'src/components/SearchKey.tsx', 'src/lib/ai/model-status.js', 'src/lib/model-profile.ts'];
   // Phase 2 native cross-client data safety requires one production web sync change:
   // keep shared cloud originals after deleting the uploading chat. Pin the full Git
   // blob hash, so no other sync/transport changes can silently bypass this audit.
@@ -284,8 +287,8 @@ try {
     ['src/lib/sync.ts', '265a50107955a21ff2cf4b85f885a52e69115dc0'],
     // Custom endpoints: the account document's `customModels` field, kept beside the other providers' keys and written
     // only when changed here.
-    ['src/lib/firebase.ts', 'f4bb0ca05a4975c6afca5eb2eb06ded20c4440b7'],
-    ['src/lib/account-key-persistence.ts', '90f310a46f93cf38f9962ce6908b76e47ba7702b'],
+    ['src/lib/firebase.ts', '2e05894b1c384442417f45422a361638c066824e'],
+    ['src/lib/account-key-persistence.ts', '2d03e73af523b71aadaad9ce1e8dbf06c40f5650'],
   ]);
   for (const [file, expectedBlob] of reviewedSharedOriginalFix) {
     const blob = execFileSync('git', ['hash-object', file], { encoding: 'utf8' }).trim();

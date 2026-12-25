@@ -41,6 +41,7 @@ import LumenCore
             for provider in AIProviderID.allCases {
                 for user in ["device", previousUID ?? ""] { try? keys.setKey(nil, providerID: provider.rawValue, accountID: user) }
             }
+            for user in ["device", previousUID ?? ""] { try? keys.setKey(nil, providerID: WebSearcher.slot, accountID: user) }
         }
         record("configured", fields: ["project": options.projectID ?? ""])
         return FirebaseClientConfiguration(webClientID: "fixture-client", clients: [])

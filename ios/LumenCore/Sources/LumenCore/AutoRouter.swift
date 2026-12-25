@@ -117,6 +117,8 @@ public enum AutoRouter {
             // Save the scarce large models for when they matter; a generalist suits everyday questions.
             s += t.power == 1 ? 2 : t.power == 2 ? 1.5 : -1
             if t.coder { s -= 2 }
+            // Google's stronger free models allow few messages a day: small talk goes to the ones with many.
+            if t.gemini && !t.light { s -= 1.5 }
             if t.slowStart && !t.gemini { s -= 3 }
         }
         if task.quality { s += t.strength / 10 * 6 - (t.light ? 2 : 0) }
@@ -139,7 +141,7 @@ public enum AutoRouter {
     /// that reads images). `recentText` is the previous question, so "do it" or "and in Python?" keep its task.
     public static func plan(text: String, hasImage: Bool, conversationCharacters: Int, models: [AIModel],
                             previousModelID: String? = nil, recentText: String? = nil,
-                            health: ModelHealthSnapshot = .empty, now: Date = Date()) -> RoutePlan? {
+                            health: ModelHealthSnapshot = .empty, webSearch: Bool = false, now: Date = Date()) -> RoutePlan? {
         var task = analyze(text: text, hasImage: hasImage, conversationCharacters: conversationCharacters)
         if text.count < 60, let recentText, !task.code, !task.reasoning, !task.writing {
             let earlier = analyze(text: recentText, hasImage: false, conversationCharacters: 0)
@@ -147,12 +149,14 @@ public enum AutoRouter {
                 task.code = earlier.code; task.reasoning = earlier.reasoning; task.writing = earlier.writing; task.quick = false
             }
         }
+        // With web search for every model, a question about the present is an ordinary question.
+        if webSearch { task.search = false }
         // Rough tokens in the conversation: a model whose window it would overflow can't take it.
         let tokens = conversationCharacters / 3 + text.count / 3 + 1_500
         var seen = Set<String>()
         let unique = models.filter { $0.allowedInAuto && seen.insert($0.key).inserted }
         let candidates = unique.map { ($0, Traits($0)) }.filter { model, traits in
-            (!task.image || traits.vision) && (traits.context.map { tokens <= Int(Double($0) * 0.85) } ?? true)
+            (!task.image || traits.vision) && (traits.context.map { tokens <= Int(Double($0) * 0.85) } ?? true) && (conversationCharacters < 20_000 || model.contextWindow == nil && model.providerId != "groq" || conversationCharacters <= model.textBudget)
         }
         guard !candidates.isEmpty else { return nil }
         var newest: [String: Double] = [:], versions: [String: Int] = [:]

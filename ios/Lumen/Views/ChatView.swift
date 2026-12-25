@@ -651,13 +651,15 @@ struct ChatView: View {
         } else if autoModel {
             // Auto: the best connected model for this message, with the next ones as fallbacks, as on the web.
             let hasImage = composer.attachmentIDs.contains { (try? engine.attachment(id: $0))?.kind == .image }
-            let size = engine.currentConversation.messages.reduce(0) { $0 + $1.content.count }
+            // Attached files count too: a long document needs a model that can read it whole.
+            let files = composer.attachmentIDs.compactMap { try? engine.attachment(id: $0) } + engine.currentConversation.messages.flatMap { $0.attachments ?? [] }
+            let size = engine.currentConversation.messages.reduce(0) { $0 + $1.content.count } + files.reduce(0) { $0 + ($1.text?.count ?? 0) }
             let previous = engine.currentConversation.messages.last { $0.role == .assistant }?.modelID
             let recent = engine.currentConversation.messages.last { $0.role == .user }?.content
             let planning = ContinuousClock.now
             guard let plan = AutoRouter.plan(text: composer.draft, hasImage: hasImage, conversationCharacters: size,
                                              models: connectedModels, previousModelID: previous, recentText: recent,
-                                             health: engine.health?.snapshot() ?? .empty),
+                                             health: engine.health?.snapshot() ?? .empty, webSearch: !connections.searchKey.isEmpty),
                   let key = connections.key(for: plan.model) else {
                 Diagnostics.log(.reply, "auto_no_model", ["image": hasImage, "candidates": connectedModels.count], level: .warning)
                 engine.errorMessage = hasImage ? "None of your connected models can read photos. Connect one that can, or choose a model."

@@ -25,6 +25,7 @@ public enum ReplyFailure: Equatable, Sendable {
             case .unsupportedProvider, .missingSetup: return .keyRefused
             case .noAnswer, .stalled: return .timedOut
             case .offline: return .offline
+            case .limited: return .rateLimited
             case .noModelList: return .rejected
             }
         }
@@ -70,11 +71,17 @@ public struct ModelHealthSnapshot: Sendable, Equatable {
     public var coolingProviders: [String: Date] = [:]
     /// Models the provider said no longer exist (or aren't offered to this key): hidden from the list for a week.
     public var unavailable: Set<String> = []
+    /// When a used-up allowance comes back, by model key or provider.
+    public var limits: [String: Date] = [:]
     public init() {}
     public static let empty = ModelHealthSnapshot()
 
     public func isCooling(_ model: AIModel, at now: Date = Date()) -> Bool {
         (coolingModels[model.key].map { $0 > now } ?? false) || (coolingProviders[model.source].map { $0 > now } ?? false)
+    }
+    /// When this model's used-up allowance comes back, if it has one that long.
+    public func limitedUntil(_ model: AIModel, at now: Date = Date()) -> Date? {
+        [limits[model.key], limits[model.source]].compactMap { $0 }.max().flatMap { $0 > now ? $0 : nil }
     }
     /// Seconds to the first word: measured here, else the provider's typical time.
     public func expectedFirstToken(_ model: AIModel) -> Double {
@@ -106,13 +113,15 @@ public struct FileModelHealthStore: ModelHealthStore {
 @MainActor public final class ModelHealth {
     private struct Timing: Codable { var seconds: Double; var count: Int; var at: Date }
     private struct Record: Codable { var ok: Double; var n: Double; var at: Date }
-    private struct Saved: Codable { var timings: [String: Timing]; var records: [String: Record]; var unavailable: [String: Date]? }
+    private struct Saved: Codable { var timings: [String: Timing]; var records: [String: Record]; var unavailable: [String: Date]?; var limits: [String: Date]? }
 
     private var timings: [String: Timing] = [:]
     private var records: [String: Record] = [:]
     private var coolingModels: [String: Date] = [:]
     private var coolingProviders: [String: Date] = [:]
     private var unavailable: [String: Date] = [:]
+    /// Kept between launches: a day's allowance is still used up after Lumen is reopened.
+    private var limits: [String: Date] = [:]
     private let store: (any ModelHealthStore)?
     private static let timingLife: TimeInterval = 3 * 24 * 3600
     private static let halfLife: TimeInterval = 7 * 24 * 3600
@@ -124,6 +133,7 @@ public struct FileModelHealthStore: ModelHealthStore {
             timings = saved.timings
             records = saved.records
             unavailable = saved.unavailable ?? [:]
+            limits = saved.limits ?? [:]
         }
     }
 
@@ -138,6 +148,11 @@ public struct FileModelHealthStore: ModelHealthStore {
         }
         value.coolingModels = coolingModels.filter { $0.value > now }
         value.coolingProviders = coolingProviders.filter { $0.value > now }
+        value.limits = limits.filter { $0.value > now }
+        for (key, until) in value.limits {
+            if key.contains(":") && !key.hasPrefix("custom:") || key.contains("/") { value.coolingModels[key] = max(until, value.coolingModels[key] ?? until) }
+            else { value.coolingProviders[key] = max(until, value.coolingProviders[key] ?? until) }
+        }
         value.unavailable = Set(unavailable.filter { now.timeIntervalSince($0.value) < Self.unavailableLife }.keys)
         return value
     }
@@ -154,6 +169,10 @@ public struct FileModelHealthStore: ModelHealthStore {
     public func noteSuccess(_ model: AIModel, at now: Date = Date()) {
         coolingModels[model.key] = nil
         coolingProviders[model.source] = nil
+        let limited = limits.count
+        limits[model.key] = nil
+        limits[model.source] = nil
+        if limits.count != limited { save() }
         if unavailable.removeValue(forKey: model.key) != nil { save() }
         noteOutcome(model, ok: true, at: now)
     }
@@ -179,8 +198,19 @@ public struct FileModelHealthStore: ModelHealthStore {
         }
     }
 
+    /// A limit the provider dated: the model, or all of a provider's free ones, waits until then.
+    public func noteLimit(_ model: AIModel, _ limit: UsageLimit, at now: Date = Date()) {
+        limits = limits.filter { $0.value > now }
+        limits[limit.wholeProvider ? model.source : model.key] = limit.until
+        save()
+    }
+
     /// After a key is changed, its provider gets another chance at once.
-    public func forgiveProvider(_ provider: String) { coolingProviders[provider] = nil }
+    public func forgiveProvider(_ provider: String) {
+        coolingProviders[provider] = nil
+        limits = limits.filter { $0.key != provider && !$0.key.hasPrefix(provider + ":") && !$0.key.hasPrefix(provider + "/") }
+        save()
+    }
 
     private func noteOutcome(_ model: AIModel, ok: Bool, at now: Date) {
         let old = records[model.key]
@@ -193,7 +223,7 @@ public struct FileModelHealthStore: ModelHealthStore {
     }
 
     private func save() {
-        guard let store, let data = try? JSONEncoder().encode(Saved(timings: timings, records: records, unavailable: unavailable)) else { return }
+        guard let store, let data = try? JSONEncoder().encode(Saved(timings: timings, records: records, unavailable: unavailable, limits: limits)) else { return }
         store.save(data)
     }
 }

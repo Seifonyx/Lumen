@@ -40,6 +40,7 @@ import UsageTab from './UsageTab';
 import MemoryTab from './MemoryTab';
 import KeySafety from './KeySafety';
 import KeysPanel from './KeysPanel';
+import SearchKey from './SearchKey';
 import { CustomEndpoints, UncensoredToggle } from './CustomModels';
 import SharedLinks from './SharedLinks';
 import ImportChats from './ImportChats';
@@ -383,7 +384,7 @@ function PersonalizeTab() {
 const SECTIONS = CANVAS_SHELL ? TABS.filter(([id]) => !['keys', 'models', 'usage'].includes(id)) : TABS;
 
 // Router reuses these through this chunk, so the shared editors keep one place in the bundle.
-export { KeysPanel, ModelsTab, KeySafety, CustomEndpoints, UncensoredToggle };
+export { KeysPanel, ModelsTab, KeySafety, CustomEndpoints, SearchKey, UncensoredToggle };
 
 export default function SettingsModal() {
   const open = useStore((s) => s.settingsOpen);

@@ -157,6 +157,8 @@ export interface ApiKeys {
   cerebras: string;
   /** GitHub token for the coding workspace */
   github: string;
+  /** Web search for every model (Tavily's free plan). */
+  tavily?: string;
   mistral?: string;
   cohere?: string;
   nvidia?: string;
@@ -318,12 +320,12 @@ export function savedAccount(uid: string): { keys: ApiKeys; settings: Record<str
   if (isPreviewUser(uid)) return null;
   const d = localAccount(uid);
   if (!d) return null;
-  return { keys: normalizeKeys({ ...d.providerConnections, customModels: d.customModels, gemini: d.geminiKey || '', openrouter: d.openrouterKey || '', groq: d.groqKey || '', cerebras: d.cerebrasKey || '', github: d.githubKey || '' }) as unknown as ApiKeys, settings: d.settings || null };
+  return { keys: normalizeKeys({ ...d.providerConnections, customModels: d.customModels, gemini: d.geminiKey || '', openrouter: d.openrouterKey || '', groq: d.groqKey || '', cerebras: d.cerebrasKey || '', github: d.githubKey || '', tavily: d.tavilyKey || '' }) as unknown as ApiKeys, settings: d.settings || null };
 }
 
 export async function loadKeys(uid: string): Promise<ApiKeys> {
   const d = await readAccount(uid);
-  return normalizeKeys({ ...d.providerConnections, customModels: d.customModels, gemini: d.geminiKey || '', openrouter: d.openrouterKey || '', groq: d.groqKey || '', cerebras: d.cerebrasKey || '', github: d.githubKey || '' }) as unknown as ApiKeys;
+  return normalizeKeys({ ...d.providerConnections, customModels: d.customModels, gemini: d.geminiKey || '', openrouter: d.openrouterKey || '', groq: d.groqKey || '', cerebras: d.cerebrasKey || '', github: d.githubKey || '', tavily: d.tavilyKey || '' }) as unknown as ApiKeys;
 }
 
 /** Settings shared across devices (model list, instructions, appearance). */

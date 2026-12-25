@@ -135,7 +135,7 @@ import Testing
         keys.listed = nil
         keys.reads = 0
         connections.activateAccount(to: "u")
-        #expect(keys.reads == AIProviderID.allCases.count)
+        #expect(keys.reads == AIProviderID.allCases.count + 1, "each provider, and the web search key")
     }
 
     @Test func refreshingAnUnchangedKeyDoesNotRewriteKeychain() async {

@@ -67,6 +67,8 @@ public struct FileModelCatalogCache: ModelCatalogCache {
     public private(set) var loading: Set<String> = []
     public private(set) var errors: [String: String] = [:]
     public private(set) var accountID = "device"
+    /// The Tavily key, for web search with any model. Empty when there is none.
+    public private(set) var searchKey = ""
     @ObservationIgnored private let keyStore: any ProviderKeyStore
     @ObservationIgnored private let catalog: any ModelCatalogClient
     @ObservationIgnored private let cache: (any ModelCatalogCache)?
@@ -127,7 +129,7 @@ public struct FileModelCatalogCache: ModelCatalogCache {
     public func activateAccount(to id: String) {
         epoch = UUID()
         accountID = id
-        credentials = [:]; listed = []; models = []; custom = CustomModels(); customPending = false; connected = []; loading = []; errors = [:]; operations = [:]
+        credentials = [:]; listed = []; models = []; custom = CustomModels(); customPending = false; searchKey = ""; connected = []; loading = []; errors = [:]; operations = [:]
         let started = ContinuousClock.now
         let saved = keyStore.savedProviderIDs(accountID: id)
         for provider in AIProviderID.allCases {
@@ -148,6 +150,7 @@ public struct FileModelCatalogCache: ModelCatalogCache {
             connected = Set(listed.map(\.providerId))
         }
         loadCustom()
+        if saved?.contains(WebSearcher.slot) != false { searchKey = (try? keyStore.key(providerID: WebSearcher.slot, accountID: id)) ?? "" }
         reindex()
         Diagnostics.log(.catalog, "account_loaded", ["keys": credentials.count, "cachedModels": models.count,
                                                     "keychainMs": keysRead - started, "cacheMs": ContinuousClock.now - keysRead])
@@ -168,9 +171,18 @@ public struct FileModelCatalogCache: ModelCatalogCache {
         }
     }
 
+    /// Saves the web search key in Keychain, or removes it when empty.
+    @discardableResult public func setSearchKey(_ key: String) -> Bool {
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        do { try keyStore.setKey(key.nilIfEmpty, providerID: WebSearcher.slot, accountID: accountID) } catch { return false }
+        searchKey = key
+        return true
+    }
+
     /// Keys saved in the Lumen account (on the web). A key already on this iPhone is kept.
     public func importAccountKeys(_ imported: [String: String]) async {
         let ticket = epoch
+        if searchKey.isEmpty, let key = imported[WebSearcher.slot] { setSearchKey(key) }
         let fresh = AIProviderID.allCases.compactMap { provider -> (AIProviderID, ProviderCredential)? in
             guard credentials[provider.rawValue] == nil, let key = imported[provider.rawValue] else { return nil }
             return (provider, ProviderCredential(key: key, accountID: imported[ProviderCredential.accountSlot(provider)],

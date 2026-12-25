@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.13.0",
+          "date": "2026-12-25",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.13.0/Lumen.ipa",
+          "size": 9271784,
+          "sha256": "a99204f09a17f5a19ca880f4965f80291bb14471304695df7ec92db648dca7ba",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Web search for every model, longer files and chats, and smarter use of free limits.\n\n\u2022 Web search and deep research work with any model. Add a free Tavily key in Settings \u203a Providers \u203a Web search.\n\u2022 Attach Word, Excel and PowerPoint files, scanned PDFs, and much longer documents. Scans are read on your iPhone.\n\u2022 Each model gets as much of your chat and files as it can read. When a long chat no longer fits, Lumen shortens the earlier part instead of forgetting it.\n\u2022 A model whose free messages are used up is skipped until they come back. The model list shows when.\n\u2022 Auto knows Google's newest free models, and keeps the strongest for hard questions."
+        },
+        {
           "version": "0.12.1",
           "date": "2026-12-24",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.12.1/Lumen.ipa",

@@ -8,6 +8,8 @@ import { forgiveEndpoint, isCoolingDown, isOffline } from '../../src/lib/ai/heal
 import { AUTO, planRoute, type RouteInput } from '../../src/lib/routing';
 import { planLayout } from '../../src/lib/layout-policy';
 import { needsSearch } from '../../src/lib/research';
+import { searchQuery, searchWeb } from '../../src/lib/web-search';
+import { isExcludedModel } from '../../src/lib/ai/model-status.js';
 import { createAccountKeyPersistence, type AccountKeyCache } from '../../src/lib/account-key-persistence';
 import type { ApiKeys } from '../../src/lib/firebase';
 import type { Layout } from '../../src/lib/layouts';
@@ -161,6 +163,44 @@ assert(needsSearch('latest news about Cairo') && needsSearch('ما سعر الذ
   assert.deepEqual(read.customModels, moved);
   store.save('me', clean({ groq: 'b', customModels: moved }));
   assert(!('customModels' in writes[2]));
+}
+// The web search key is an account field like the GitHub token: written once there is one, and cleared when removed.
+{
+  let cache: AccountKeyCache | null = null;
+  const writes: any[] = [];
+  const store = createAccountKeyPersistence({ readLocal: () => cache, writeLocal: (_u, patch) => { cache = { ...cache, ...patch }; return true; }, enqueueRemote: async (_u, fields) => { writes.push(fields); }, currentUid: () => 'me', isPreview: () => false });
+  const clean = (value: object) => normalizeKeys(value) as unknown as ApiKeys;
+  store.save('me', clean({ groq: 'a' }));
+  assert(!('tavilyKey' in writes[0]), 'an account without one is left as it was');
+  store.save('me', clean({ groq: 'a', tavily: ' tvly-1 ' }));
+  assert.equal(writes[1].tavilyKey, 'tvly-1');
+  store.save('me', clean({ groq: 'a' }));
+  assert.equal(writes[2].tavilyKey, '');
+  assert.equal(store.reconcileRead('me', store.captureRead('me'), { ...writes[1] }).tavilyKey, '', 'a removal still being saved wins over the old copy');
+}
+const versionNow = P.keyVersion();
+P.setKeys({ ...keys, tavily: 'tvly-1' } as ApiKeys);
+assert.equal(P.keyVersion(), versionNow, 'a search key asks no provider for its list again');
+
+// Searching: only the words are sent, addresses are checked, and each problem says what to do.
+{
+  const plain = globalThis.fetch, sentTo: any[] = [];
+  let status = 200;
+  globalThis.fetch = (async (url: any, opts: any) => { sentTo.push([String(url), new Headers(opts.headers).get('authorization'), JSON.parse(opts.body)]); return Response.json({ results: [{ title: 'Cairo news', url: 'https://news.test/a', content: 'The bridge opened.' }, { title: 'x', url: 'javascript:alert(1)', content: 'no' }, { url: 'https://b.test', content: ' ' }] }, { status }); }) as typeof fetch;
+  const go = () => searchWeb('bridge', 'k', new AbortController().signal, true);
+  assert.deepEqual(await go(), [{ source: { title: 'Cairo news', url: 'https://news.test/a' }, text: 'The bridge opened.' }]);
+  assert.deepEqual([sentTo[0][0], sentTo[0][1], sentTo[0][2].query, sentTo[0][2].search_depth], ['https://api.tavily.com/search', 'Bearer k', 'bridge', 'advanced']);
+  for (const [code, words] of [[401, /didn’t accept/], [432, /used up/], [500, /couldn’t be reached/]] as [number, RegExp][]) { status = code; await assert.rejects(go(), words); }
+  assert.equal(searchQuery('and tomorrow?', 'Weather in  Cairo today'), 'Weather in Cairo today and tomorrow?');
+  globalThis.fetch = plain;
+}
+
+// Google's current names: Helium is free, thinks, and is the strongest free one; the largest models need billing.
+assert(isExcludedModel('gemini:gemini-4-neon') && isExcludedModel('gemini:gemini-4-carbon') && !isExcludedModel('gemini:gemini-helium') && !isExcludedModel('gemini:gemini-4-hydrogen'));
+{
+  const gem = (name: string) => ({ id: `gemini:${name}`, provider: 'google', name, label: name, context: 1_048_576, vision: true, pdf: true, thinking: true, search: true }) as ModelInfo;
+  const list = [gem('gemini-3.8-flash'), gem('gemini-helium'), gem('gemini-3.5-flash-lite')];
+  assert.equal(planRoute({ ...input, catalog: list, enabled: list.map((m) => m.id), text: 'Prove step by step that the square root of 2 is irrational' }).model, 'gemini:gemini-helium');
 }
 console.log('✓ custom models');
 process.exit(0);

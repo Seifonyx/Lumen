@@ -47,7 +47,7 @@ export default function AttachSheet(p:Props){
  {!p.anchor&&<div className="photo-actions"><button type="button" onClick={pick(p.onCamera)}><Camera size={22}/><span>Camera</span></button><button type="button" onClick={pick(p.onPhotos)}><Images size={22}/><span>Photos</span></button><button type="button" onClick={pick(p.onFiles)}><Paperclip size={22}/><span>Files</span></button></div>}
  <div className="attach-menu-group" role="group" aria-label="This chat">
   {p.anchor&&<button type="button" className="sheet-row" onClick={pick(p.onFiles)}><Paperclip size={18}/><span>Files and images</span></button>}
-  <button type="button" className="sheet-row search-toggle" role="switch" aria-checked={p.searchEnabled} onClick={p.onSearch} title={p.searchAvailable?'Search the web with Gemini':'Web search works with Gemini models'}><Globe size={18}/><span>Web search</span><span className="menu-switch" aria-hidden="true"/></button>
+  {!keys?.tavily && <button type="button" className="sheet-row search-toggle" role="switch" aria-checked={p.searchEnabled} onClick={p.onSearch} title={p.searchAvailable?'Search the web with Gemini':'Web search works with Gemini models'}><Globe size={18}/><span>Web search</span><span className="menu-switch" aria-hidden="true"/></button>}
   <button type="button" className="sheet-row" disabled={p.temporary} aria-describedby={p.temporary?'attach-why-project':undefined} onClick={pick(p.onProject)}><FolderKanban size={18}/><span>Project</span><span className="attach-menu-meta" id={p.temporary?'attach-why-project':undefined}>{p.temporary?'Not in Incognito':p.projectName||'None'}</span><ChevronRight size={16}/></button>
   <button type="button" className="sheet-row" onClick={pick(p.onRepo)}><FolderGit2 size={18}/><span>GitHub repository</span>{p.repoName&&<span className="attach-menu-meta" dir="auto">{p.repoName}</span>}</button>
  </div>
@@ -64,7 +64,7 @@ export default function AttachSheet(p:Props){
  {!p.anchor&&<div className="photo-actions"><button type="button" onClick={pick(p.onCamera)}><Camera size={24}/><span>Camera</span></button><button type="button" onClick={pick(p.onPhotos)}><Images size={24}/><span>Photos</span></button></div>}
  <div className="attach-menu-group">
   <button type="button" className="sheet-row" onClick={pick(p.onFiles)}><Paperclip size={18}/><span>Files and images</span></button>
-  <button type="button" className="sheet-row search-toggle" role="switch" aria-checked={p.searchEnabled} onClick={p.onSearch} title={p.searchAvailable?'Search the web with Gemini':'Web search works with Gemini models'}><Globe size={18}/><span>Web search</span><span className="menu-switch" aria-hidden="true"/></button>
+  {!keys?.tavily && <button type="button" className="sheet-row search-toggle" role="switch" aria-checked={p.searchEnabled} onClick={p.onSearch} title={p.searchAvailable?'Search the web with Gemini':'Web search works with Gemini models'}><Globe size={18}/><span>Web search</span><span className="menu-switch" aria-hidden="true"/></button>}
   <button type="button" className="sheet-row" disabled={p.temporary} onClick={pick(p.onProject)}><FolderKanban size={18}/><span>Project</span><span className="attach-menu-meta">{p.projectName||'None'}</span><ChevronRight size={16}/></button>
   <button type="button" className="sheet-row" onClick={pick(p.onRepo)}><FolderGit2 size={18}/><span>{p.repoName?'Open repository':'GitHub repository'}</span></button>
  </div>

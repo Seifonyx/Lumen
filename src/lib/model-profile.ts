@@ -7,6 +7,8 @@ export type Feature = 'strength' | 'coder' | 'reasoner' | 'slow' | 'speed' | 'vi
 /** Overall strength (0–10) from what's known about model families, else from size in the name. */
 const KNOWN: [RegExp, number][] = [
   [/gemini-(?:[3-9][\d.]*|2\.5)-pro|gemini-pro-latest/, 9.2],
+  [/gemini-helium/, 9],
+  [/gemini[\w.-]*hydrogen/, 8.7],
   [/qwen-?3[\w.-]*coder|qwen3-coder/, 8.8],
   [/kimi-k2/, 8.7],
   [/deepseek[\w.-]*(r1|v3|v4|chat|reasoner)/, 8.6],

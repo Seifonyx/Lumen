@@ -62,6 +62,7 @@ import { modelShortName, uid } from './lib/util';
 import { cleanRewrite, writingPrompt } from './lib/writing-tools';
 import { askPrompt, type Hit } from './lib/history-search';
 import { parseDeck, studyPrompt, type StudyDeck } from './lib/study';
+import { searchNotes, searchQuery, searchWeb } from './lib/web-search';
 import { linkCitations, numberSources, parsePlan as parseResearchPlan, planPrompt, reportBrief, searchPrompt, needsSearch, toolBrief } from './lib/research';
 import type { Attachment, Catalog, Chat, ChatSummary, ComparisonState, FileChange, Memory, Message, ModelInfo, Project, RepoLink, Research, SavedAssistant, ScheduledTask, Settings } from './types';
 
@@ -537,7 +538,7 @@ export const useStore = create<State>((set, get) => {
     reply.research = { ...research };
     show();
     // Research stages keep the originating chat’s scope and verified search requirements.
-    const { catalog } = get();
+    const { catalog, keys } = get(), searchKey = keys?.tavily;
     const scope=helperScope(chat);
     const searchers=summaryModels(estimateTokens(searchPrompt(question,question)),4096,'Research current sources',chat)
       .filter(id=>toolModel(id)&&!modelProblem(modelInfo(catalog,id),{search:true}));
@@ -549,6 +550,16 @@ export const useStore = create<State>((set, get) => {
       let notes = '';
       let failed = false;
       const sources: { title: string; url: string }[] = [];
+      if (searchKey) {
+        const results = await searchWeb(step.query, searchKey, signal, true).catch(() => []);
+        if (generation !== accountGeneration) return;
+        if (results.length || !searchers.length) {
+          research.steps[i] = { ...step, status: results.length ? 'done' : 'failed', notes: searchNotes(results).slice(0, 12_000) || undefined, sources: results.map((r) => r.source) };
+          reply.research = { ...research, steps: [...research.steps] };
+          show();
+          return;
+        }
+      }
       try {
         const eligible=searchers.filter(id=>!scope.skip(id));
         if(!eligible.length)throw new Error('No permitted research model remains.');
@@ -570,9 +581,9 @@ export const useStore = create<State>((set, get) => {
       reply.research = { ...research, steps: [...research.steps] };
       show();
     };
-    if (!searchers.length) {
+    if (!searchers.length && !searchKey) {
       research.steps = research.steps.map((s) => ({ ...s, status: 'failed' }));
-      reply.notices = [...(reply.notices || []), 'Deep research searches the web with Gemini. Add a Gemini key in Settings → Models.'];
+      reply.notices = [...(reply.notices || []), 'Deep research needs web search. Add a free Tavily key in Router → Providers.'];
       reply.research = { ...research };
       return research.steps;
     }
@@ -586,8 +597,15 @@ export const useStore = create<State>((set, get) => {
   };
 
   /** The web step for a model that has no tools: a Gemini model searches or watches, and its notes are handed over. */
-  const runToolStep = async (question: string, videoUri: string | undefined, signal: AbortSignal, generation: number) => {
-    const { catalog, settings } = get();
+  const runToolStep = async (question: string, videoUri: string | undefined, signal: AbortSignal, generation: number, previous?: string) => {
+    const { catalog, settings, keys } = get();
+    if (keys.tavily && !videoUri) {
+      try {
+        const results = await searchWeb(searchQuery(question, previous), keys.tavily, signal);
+        if (results.length) return { notes: searchNotes(results), sources: results.map((r) => r.source) };
+      } catch { /* A Gemini model can still search. */ }
+      if (signal.aborted || generation !== accountGeneration) return null;
+    }
     const rank = (id: string) => Number(!/flash/.test(id)) * 2 + Number(!settings.enabledModels.includes(id));
     const helpers = (catalog?.models || []).filter((m) => toolModel(m.id) && m.search && !isCoolingDown(m.id) && (usage?.blockedUntil(m.id) ?? null) === null)
       .map((m) => m.id).sort((a, b) => rank(a) - rank(b)).slice(0, 3);
@@ -649,7 +667,9 @@ export const useStore = create<State>((set, get) => {
     // A model you added, or an uncensored one, keeps the message: a tool step it can't do is done for it (runToolStep).
     const handsOver = (layout ? layout.models : [model]).some((id) => { const m = modelInfo(get().catalog, id); return Boolean(m?.addedByHand || m?.uncensored); })
       && ![...chat.messages].reverse().find((m) => m.role === 'user')?.codeExecution;
-    const toolRequest = !handsOver && Boolean([...chat.messages].reverse().find(m => m.role === 'user')?.codeExecution) || hasVideo(liveMessages(chat)) || Boolean(chat.task?.search);
+    // With a search key, searching is done for whichever model answers, instead of asking Gemini to do both.
+    const ownSearch = Boolean(get().keys.tavily);
+    const toolRequest = !handsOver && (Boolean([...chat.messages].reverse().find(m => m.role === 'user')?.codeExecution) || hasVideo(liveMessages(chat)) || (!ownSearch && Boolean(chat.task?.search)));
     let routeModels = (layout?[...layoutModels,...outsideModels]:settings.enabledModels).filter(id => !toolRequest || toolModel(id));
     if (toolRequest && !routeModels.length && settings.autoSwitch && (!layout||layoutRules.outside)) routeModels = settings.enabledModels.filter(toolModel);
     if (toolRequest && model !== AUTO && !toolModel(model) && !layout) {
@@ -702,7 +722,7 @@ export const useStore = create<State>((set, get) => {
       recentText,
       instructionTokens,
       conversationTokens: contextTokens(chat) + projectTokens,
-      search: !handsOver && (chat.task ? chat.task.search : settings.webSearch),
+      search: !handsOver && !ownSearch && (chat.task ? chat.task.search : settings.webSearch),
       blocked,
       left: (id) => remaining(get().usage, id),
       // The model that last answered in this chat (Auto stays with it unless the task needs another).
@@ -783,13 +803,13 @@ export const useStore = create<State>((set, get) => {
     let body: string;
     const memoryNote = masker ? masker.mask(rawMemory).text : rawMemory;
     const chatTask = chat.task;
-    const searchOn = !research && (chatTask ? chatTask.search : settings.webSearch);
+    const searchOn = !research && (chatTask ? chatTask.search : ownSearch || settings.webSearch);
     makeBody = () => buildChatBody({ model: chosen, fallbacks, messages: wire, options: {
       routingPreference:routingPriority,
       preserveOrder:layout?.mode==='order',modelRequirements:layout?.requirements,
       modelCapabilities: requestCapabilities(get().catalog, [chosen, ...fallbacks]),
       blockedModels: [chosen, ...fallbacks].filter(id => blocked(id) || (remaining(get().usage, id) ?? Infinity) <= 0),
-      quickReply: quickReply && !research, thinkingModels, preferredModels: layoutModels, search: !handsOver && searchOn && task.search, requireSearch: !handsOver && Boolean(chatTask?.search), codeExecution: Boolean(lastUser?.codeExecution), customInstructions: masker ? masker.mask(instructions).text : instructions, memory: memoryNote, workspace: masker ? masker.mask(workspaceNote).text : workspaceNote,
+      quickReply: quickReply && !research, thinkingModels, preferredModels: layoutModels, search: !handsOver && !ownSearch && searchOn && task.search, requireSearch: !handsOver && !ownSearch && Boolean(chatTask?.search), codeExecution: Boolean(lastUser?.codeExecution), customInstructions: masker ? masker.mask(instructions).text : instructions, memory: memoryNote, workspace: masker ? masker.mask(workspaceNote).text : workspaceNote,
     } });
     body = makeBody();
 
@@ -863,19 +883,20 @@ export const useStore = create<State>((set, get) => {
       }
     }
 
-    if (handsOver && !research) {
+    if ((handsOver || ownSearch) && !research) {
       const at = wire.findLastIndex((m) => m.role === 'user'), question = wire[at]?.text || '';
       if (video || (searchOn && (chatTask?.search || needsSearch(question)))) {
         const progress = get().replyProgress;
         if (progress?.chatId === chatId) set({ replyProgress: { ...progress, activity: video ? 'Watching the video' : 'Searching the web' } });
-        const found = await runToolStep(question, video, replyController.signal, generation);
+        const previous = wire.slice(0, at).findLast((m) => m.role === 'user')?.text;
+        const found = await runToolStep(question, video, replyController.signal, generation, previous);
         if (generation !== accountGeneration) return;
         if (found) {
           wire[at] = { ...wire[at], text: toolBrief(question, found.notes, found.sources, Boolean(video)) };
           if (found.sources.length) reply.sources = found.sources;
           body = makeBody();
         } else if (!replyController.signal.aborted) {
-          reply.notices = [...(reply.notices || []), `Answered without ${video ? 'watching the video' : 'searching the web'}. That needs a working Gemini key.`];
+          reply.notices = [...(reply.notices || []), `Answered without ${video ? 'watching the video' : 'searching the web'}. ${video ? 'That needs a working Gemini key.' : ownSearch ? 'The search didn’t work this time.' : 'Add a free Tavily key in Router → Providers.'}`];
         }
       }
     }

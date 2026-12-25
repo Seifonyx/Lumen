@@ -244,7 +244,7 @@ export default function LayoutsSection({ onEdit }: { onEdit: (l: Layout) => void
       )}
       <p className="card-note outside">
         A layout is a set of models for one kind of work. Pick it from the model menu; ★ makes it the default for new chats.
-        {!catalog?.providers.groq && !catalog?.providers.cerebras ? ' Add free Groq and Cerebras keys for the Fastest and Max coding layouts.' : ''}
+        {!catalog?.providers.groq && !catalog?.providers.cerebras ? ' Add a free Groq key for the Fastest and Max coding layouts.' : ''}
       </p>
     </div>
   );

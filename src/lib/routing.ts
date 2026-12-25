@@ -116,7 +116,8 @@ function traits(m: ModelInfo) {
   const n = m.name.toLowerCase();
   // Parameter count from names like "llama-3.3-70b" or "qwen3-235b-a22b" (the first, total size).
   const params = Number(/(?:^|[-/:._])(\d{1,4}(?:\.\d)?)b(?=[-/:._]|$)/.exec(n)?.[1]) || 0;
-  const strong = /(^|[-/:])(pro|ultra|large|max|opus)([-.:]|$)/.test(n) || params >= 65;
+  // Google's strongest free models are named after elements and allow few messages a day, like its "Pro" ones.
+  const strong = /(^|[-/:])(pro|ultra|large|max|opus|helium|hydrogen)([-.:]|$)/.test(n) || params >= 65;
   // Whole name parts only: "gemini" must not count as "mini".
   const light = /(^|[-/:._])(lite|mini|nano|small|tiny|haiku)([-/:._]|$)/.test(n) || (params > 0 && params < 20);
   return {

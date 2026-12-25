@@ -10,7 +10,7 @@ export type MainProvider = { id: MainId; label: string; placeholder: string; lin
 type Filter = 'all' | 'free' | 'connected';
 
 /** Providers with a free tier that needs no payment details. */
-export const FREE = new Set<string>(['gemini', 'openrouter', 'groq', 'cerebras', 'mistral', 'cohere', 'nvidia', 'huggingface', 'cloudflare', ...Object.entries(EXTRA_PROVIDERS).filter(([, v]) => 'free' in v && v.free).map(([k]) => k)]);
+export const FREE = new Set<string>(['gemini', 'openrouter', 'groq', 'mistral', 'cohere', 'nvidia', 'huggingface', 'cloudflare', ...Object.entries(EXTRA_PROVIDERS).filter(([, v]) => 'free' in v && v.free).map(([k]) => k)]);
 
 /** Every provider in one list, with filters. Built-in providers work as soon as a key is added; the others also need "Enable". */
 export default function ProviderConnections({ main, draft, setDraft, saved, targetProvider, onShowAllProviders, compact }: { compact?: boolean; targetProvider?: string | null; onShowAllProviders?: () => void; main: MainProvider[]; draft: ApiKeys; setDraft: (value: ApiKeys) => void; saved: ApiKeys }) {
@@ -66,7 +66,7 @@ export default function ProviderConnections({ main, draft, setDraft, saved, targ
             <li>Paste it into <b>Google AI Studio (Gemini)</b> below, then <b>Save keys</b>.</li>
           </ol>
           <a className="btn primary small" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Get a free Gemini key</a>
-          <p className="muted small">Groq, Cerebras and OpenRouter are free too and add more models; you can add them any time.</p>
+          <p className="muted small">Groq and OpenRouter are free too and add more models; you can add them any time.</p>
         </div>
       )}
       {focused && !compact && <div className="provider-target-head"><p className="muted small">Connection settings · {all.find(p => p.id === focused)?.label}</p><button type="button" className="btn small" onClick={() => onShowAllProviders?.()}>All providers</button></div>}

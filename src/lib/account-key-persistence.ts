@@ -8,6 +8,7 @@ export type AccountKeyFields = {
   groqKey: string;
   cerebrasKey: string;
   githubKey: string;
+  tavilyKey?: string;
   providerConnections: Partial<ApiKeys>;
   /** Written only when changed here, so a key saved in an old tab never undoes the iPhone's change. */
   customModels?: ApiKeys['customModels'];
@@ -36,16 +37,17 @@ const marker = (value: unknown): string | null => typeof value === 'string' && v
 const cleanKeys = (keys: Partial<ApiKeys>): ApiKeys => normalizeKeys(keys) as unknown as ApiKeys;
 const cachedKeys = (value: AccountKeyCache): ApiKeys => cleanKeys({...value.providerConnections,customModels:value.customModels,
   gemini:value.geminiKey || '',openrouter:value.openrouterKey || '',groq:value.groqKey || '',
-  cerebras:value.cerebrasKey || '',github:value.githubKey || ''});
-function keyFields(keys: ApiKeys): AccountKeyFields {
+  cerebras:value.cerebrasKey || '',github:value.githubKey || '',tavily:value.tavilyKey || ''});
+/** `searched`: there was a search key, so an empty one is written too. */
+function keyFields(keys: ApiKeys,searched = false): AccountKeyFields {
   const clean=cleanKeys(keys);
-  return {geminiKey:clean.gemini,openrouterKey:clean.openrouter,groqKey:clean.groq,cerebrasKey:clean.cerebras,githubKey:clean.github,
+  return {geminiKey:clean.gemini,openrouterKey:clean.openrouter,groqKey:clean.groq,cerebrasKey:clean.cerebras,githubKey:clean.github,...(clean.tavily || searched ? {tavilyKey:clean.tavily || ''} : {}),
     providerConnections:{...Object.fromEntries(Object.keys(EXTRA_PROVIDERS).map(id => [id,clean[id as keyof typeof EXTRA_PROVIDERS]])),
       providerAccess:{...clean.providerAccess},cloudflareAccountId:clean.cloudflareAccountId,
       alibabaBaseUrl:clean.alibabaBaseUrl,providerRelayUrl:clean.providerRelayUrl}};
 }
-function immutableFields(keys: ApiKeys,custom: boolean): Readonly<AccountKeyFields> {
-  const fields=keyFields(keys);
+function immutableFields(keys: ApiKeys,custom: boolean,searched: boolean): Readonly<AccountKeyFields> {
+  const fields=keyFields(keys,searched);
   if(custom)fields.customModels=cleanKeys(keys).customModels;
   Object.freeze(fields.providerConnections.providerAccess);
   Object.freeze(fields.providerConnections);
@@ -83,7 +85,7 @@ export function createAccountKeyPersistence(dependencies: Dependencies) {
     };
     // No promise chain in front of this call: SDK invocation order is save order.
     let acknowledgement: Promise<void>;
-    try { acknowledgement=enqueueRemote(uid,immutableFields(keys,readLocal(uid)?.customPending === true)); }
+    try { acknowledgement=enqueueRemote(uid,immutableFields(keys,readLocal(uid)?.customPending === true,readLocal(uid)?.tavilyKey !== undefined)); }
     catch (error) { rejected(error);finish();return true; }
     void Promise.resolve(acknowledgement).then(() => {
       if (currentUid() !== uid || currentSession() !== session) return;
@@ -101,7 +103,7 @@ export function createAccountKeyPersistence(dependencies: Dependencies) {
       const clean=cleanKeys(keys), revision=nextRevision();
       const local=readLocal(uid);
       const custom=JSON.stringify(clean.customModels) !== JSON.stringify(cleanKeys({customModels:local?.customModels}).customModels);
-      persist(uid,{...keyFields(clean),...(custom ? {customModels:clean.customModels,customPending:!isPreview(uid)} : {}),keyRevision:revision,pendingKeyRevision:isPreview(uid) ? null : revision});
+      persist(uid,{...keyFields(clean,local?.tavilyKey !== undefined),...(custom ? {customModels:clean.customModels,customPending:!isPreview(uid)} : {}),keyRevision:revision,pendingKeyRevision:isPreview(uid) ? null : revision});
       enqueue(uid,revision,clean);
       return cleanKeys(clean);
     },
@@ -117,8 +119,9 @@ export function createAccountKeyPersistence(dependencies: Dependencies) {
       if (!local && (start.revision || start.pending)) throw new Error('The account cache was cleared during this read.');
       const revision=marker(local?.keyRevision),pending=marker(local?.pendingKeyRevision);
       const protect=Boolean(local && (start.pending || pending || start.revision !== revision));
-      const fields=keyFields(cachedKeys(protect ? local! : remote));
-      const changed=!local || JSON.stringify(fields) !== JSON.stringify(keyFields(cachedKeys(local)));
+      const source=protect ? local! : remote;
+      const fields=keyFields(cachedKeys(source),source.tavilyKey !== undefined);
+      const changed=!local || JSON.stringify(fields) !== JSON.stringify(keyFields(cachedKeys(local),local.tavilyKey !== undefined));
       const result: AccountKeyCache={...remote,...fields,...(local?.customPending ? {customModels:local.customModels} : {}),
         keyRevision:!revision || (!protect && changed) ? nextRevision() : revision,
         pendingKeyRevision:protect ? pending : null};

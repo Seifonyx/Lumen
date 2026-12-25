@@ -41,7 +41,7 @@ export const RELAY_BASES = Object.fromEntries(Object.entries(EXTRA_PROVIDERS).fi
 export const AI_PROVIDERS = ['gemini', 'openrouter', 'groq', 'cerebras', ...Object.keys(EXTRA_PROVIDERS)];
 /** Everything that can answer: the providers above and your own servers. */
 export const MODEL_SOURCES = [...AI_PROVIDERS, 'custom'];
-export const ALL_KEY_IDS = [...AI_PROVIDERS, 'github'];
+export const ALL_KEY_IDS = [...AI_PROVIDERS, 'github', 'tavily'];
 
 export function validAlibabaBase(value) {
   try {

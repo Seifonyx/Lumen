@@ -58,7 +58,7 @@ async function providerFetch(url,options={}) {
 }
 export function setKeys(next) {
   const clean = normalizeKeys(next);
-  const signature = value => { const {github:_,customModels:__,...config}=value;return JSON.stringify(config); };
+  const signature = value => { const {github:_,customModels:__,tavily:___,...config}=value;return JSON.stringify(config); };
   if (signature(clean) !== signature(keys)) {
     credentialController.abort();credentialController=new AbortController();
     registry?.invalidate(); registry = null; capabilities.clear(); catalogPublished=false; deniedModels.clear(); invalidationTimes.clear(); setHealthScope(null); keyGeneration++;
@@ -69,7 +69,7 @@ export function setKeys(next) {
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 
-// Groq and Cerebras speak the OpenAI format; both have free plans (no card needed).
+// Groq and Cerebras speak the OpenAI format; Groq has a free plan; Cerebras gives a month's trial credit after adding a card.
 const COMPAT = {
   groq: { base: 'https://api.groq.com/openai/v1', label: 'Groq' },
   cerebras: { base: 'https://api.cerebras.ai/v1', label: 'Cerebras' },
@@ -84,11 +84,11 @@ const OPENAI_SKIP = /(?:realtime|audio|transcribe|tts|image|search-api|instruct|
 const NVIDIA_SKIP = /(?:content-safety|video-detector|ising-calibration|nemotron-parse|nvclip|deplot|(?:^|\/)riva-|(?:^|[-/])reward(?:-|$))/i;
 
 // Gemini models that aren't chat models (speech, images, video, music, embeddings, agents...).
-const GEMINI_SKIP = /(tts|image|imagen|embedding|aqa|veo|lyria|robotics|computer-use|transcribe|antigravity|deep-research|live|audio|nano-banana|omni)/i;
+const GEMINI_SKIP = /(tts|decision|image|imagen|embedding|aqa|veo|lyria|robotics|computer-use|transcribe|antigravity|deep-research|live|audio|nano-banana|omni)/i;
 
 export const isGemma = (name) => /gemma/i.test(name);
-// Gemini 2.5 and newer (and the "-latest" aliases) can think and use Google Search.
-const geminiThinks = (name) => /^gemini-(?:[3-9]|2\.5|flash|pro)/i.test(name);
+// Everything since Gemini 2.5 can think and use Google Search, whatever it is called: some have no number.
+const geminiThinks = (name) => /^gemini-(?!1\.|2\.0)/i.test(name);
 
 export const hasGemini = () => Boolean(keys.gemini);
 export const hasOpenRouter = () => Boolean(keys.openrouter);

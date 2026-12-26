@@ -47,9 +47,8 @@ public struct Conversation: Identifiable, Codable, Sendable, Equatable {
         messages.append(msg)
         updatedAt = Date()
         if title == "New conversation" || title.isEmpty {
-            let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-            let snippet = trimmed.prefix(32)
-            title = snippet.isEmpty ? "New conversation" : String(snippet)
+            let snippet = ChatTitle.snippet(content)
+            title = snippet.isEmpty ? "New conversation" : snippet
         }
         return msg
     }

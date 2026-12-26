@@ -53,6 +53,7 @@ import LumenCore
         #else
         engine.webTools = true
         #endif
+        engine.namesChats = engine.webTools
         engine.webHelper = { [weak connections, weak engine] in
             guard let connections else { return nil }
             return Self.webHelper(connections, health: engine?.health?.snapshot() ?? .empty)

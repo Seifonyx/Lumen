@@ -11,7 +11,7 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: '26.0'
     CODE_SIGNING_ALLOWED: NO
     TARGETED_DEVICE_FAMILY: '1'
-    MARKETING_VERSION: '0.13.0'
+    MARKETING_VERSION: '0.14.0'
     CURRENT_PROJECT_VERSION: '1'
     OTHER_LDFLAGS: '$(inherited) -ObjC'
 packages:
@@ -27,6 +27,10 @@ packages:
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation
     exactVersion: 0.9.20
+  # Draws the formulas in replies.
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath
+    exactVersion: 1.8.1
 targets:
   Lumen:
     type: application
@@ -44,6 +48,15 @@ targets:
       - package: GoogleSignIn
         product: GoogleSignIn
       - package: ZIPFoundation
+      - package: SwiftMath
+    # Only the one maths typeface Lumen uses; the other eleven would add 4 MB to every update.
+    postBuildScripts:
+      - name: Keep one maths typeface
+        basedOnDependencyAnalysis: false
+        script: |
+          fonts="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SwiftMath_SwiftMath.bundle/mathFonts.bundle"
+          test -f "$fonts/latinmodern-math.otf" || exit 1
+          find "$fonts" -type f \( -name '*.otf' -o -name '*.plist' -o -name '*.py' \) ! -name 'latinmodern-math.*' -delete
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.seifonyx.lumen

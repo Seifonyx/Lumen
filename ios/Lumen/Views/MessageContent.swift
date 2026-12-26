@@ -23,7 +23,7 @@ struct MessageContent: View {
 /// Kept per text for the same reason as MarkdownBlocks.parse: every visible message redraws while a reply streams.
 @MainActor private var inlineCache: [String: AttributedString] = [:]
 
-@MainActor private func inlineText(_ text: String, sources: Int = 0) -> AttributedString {
+@MainActor func inlineText(_ text: String, sources: Int = 0) -> AttributedString {
     let key = sources > 0 ? "\(sources)|" + text : text
     if let hit = inlineCache[key] { return hit }
     var source = text
@@ -57,18 +57,14 @@ struct MessageContent: View {
 private struct MarkdownBlockView: View {
     let block: MarkdownBlock
     var sources = 0
-
-    private func inline(_ text: String) -> AttributedString { inlineText(text, sources: sources) }
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         switch block {
         case .paragraph(let text):
-            Text(inline(text))
-                .font(.body)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
+            RichParagraph(text: text, sources: sources)
         case .heading(let level, let text):
-            Text(inline(text))
+            richText(text, sources: sources, style: level == 1 ? .title3 : level == 2 ? .headline : .subheadline, dark: colorScheme == .dark)
                 .font(level == 1 ? .title3.weight(.bold) : level == 2 ? .headline : .subheadline.weight(.semibold))
                 .padding(.top, level <= 2 ? 6 : 2)
                 .accessibilityAddTraits(.isHeader)
@@ -85,10 +81,7 @@ private struct MarkdownBlockView: View {
                             .foregroundStyle(LumenPalette.muted)
                             .frame(width: bullet ? 12 : CGFloat(widest) * 10 + 2, alignment: .trailing)
                             .accessibilityHidden(bullet)
-                        Text(inline(item.text))
-                            .font(.body)
-                            .lineSpacing(4)
-                            .fixedSize(horizontal: false, vertical: true)
+                        RichParagraph(text: item.text, sources: sources)
                     }
                     .padding(.leading, CGFloat(item.depth) * 22)
                 }
@@ -99,16 +92,17 @@ private struct MarkdownBlockView: View {
                     .fill(LumenPalette.stroke)
                     .frame(width: 3)
                     .accessibilityHidden(true)
-                Text(inline(text))
-                    .font(.body)
-                    .foregroundStyle(LumenPalette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                RichParagraph(text: text, sources: sources, muted: true)
             }
         case .code(let language, let code, let closed):
             if language?.lowercased() == "chart", closed, let spec = ChartSpec(json: code) {
                 ChartBlockView(spec: spec)
             } else if language?.lowercased() == "chart" && !closed {
                 Label("Drawing a chart…", systemImage: "chart.bar").font(.subheadline).foregroundStyle(LumenPalette.muted)
+            } else if DiagramSource.isDiagram(language: language, code: code) {
+                DiagramBlock(code: code, complete: closed)
+            } else if let draft = WebDraft(language: language, code: code, closed: closed) {
+                PageCard(draft: draft, complete: closed)
             } else if let file = GeneratedFile(info: language, content: code) {
                 FileCard(file: file, complete: closed)
             } else {
@@ -116,13 +110,32 @@ private struct MarkdownBlockView: View {
             }
         case .table(let header, let rows):
             MarkdownTable(header: header, rows: rows)
+        case .math(let latex, let closed):
+            MathBlock(latex: latex, closed: closed)
         case .rule:
             Divider().padding(.vertical, 4)
         }
     }
 }
 
-private struct CodeBlock: View {
+/// Coloured code, kept once made: colouring it again for every word of a reply would make scrolling stutter.
+@MainActor private var codeCache: [String: AttributedString] = [:]
+
+@MainActor private func colouredCode(_ code: String, language: String?) -> AttributedString {
+    let key = (language ?? "") + "|" + code
+    if let hit = codeCache[key] { return hit }
+    var value = AttributedString()
+    for piece in CodeHighlighter.pieces(code, language: language) {
+        var part = AttributedString(piece.text)
+        if let token = piece.token { part.foregroundColor = LumenPalette.code(token) }
+        value.append(part)
+    }
+    if codeCache.count > 300 { codeCache.removeAll() }
+    codeCache[key] = value
+    return value
+}
+
+struct CodeBlock: View {
     let language: String?
     let code: String
     @State private var copied = 0
@@ -131,7 +144,7 @@ private struct CodeBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language ?? "Code")
+                Text(CodeHighlighter.displayName(language))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(LumenPalette.muted)
                 Spacer()
@@ -158,7 +171,8 @@ private struct CodeBlock: View {
             .padding(.trailing, 10)
             Divider().opacity(0.6)
             ScrollView(.horizontal) {
-                Text(code.isEmpty ? " " : code)
+                Text(code.isEmpty ? " " : colouredCode(code, language: language))
+                    .foregroundStyle(LumenPalette.ink)
                     .font(.system(.footnote, design: .monospaced))
                     .lineSpacing(2)
                     .fixedSize(horizontal: true, vertical: true)
@@ -185,6 +199,7 @@ private struct MarkdownTable: View {
     let rows: [[String]]
     @State private var available: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
 
     private static let padding: CGFloat = 12
     private var columns: Int { max(header.count, rows.map(\.count).max() ?? 0) }
@@ -199,7 +214,8 @@ private struct MarkdownTable: View {
     }
 
     private func plain(_ cell: String) -> String {
-        cell.replacingOccurrences(of: #"\*\*|__|`|\*|_"#, with: "", options: .regularExpression)
+        // A formula keeps its own marks: they are measured as drawn.
+        cell.contains("$") || cell.contains("\\(") ? cell : cell.replacingOccurrences(of: #"\*\*|__|`|\*|_"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
     }
@@ -210,16 +226,16 @@ private struct MarkdownTable: View {
         let bold = UIFont.systemFont(ofSize: body.pointSize, weight: .semibold)
         let cap = min(max(available * 0.62, 150), 260)
         return (0..<columns).map { c in
-            let head = (plain(text(header, c)) as NSString).size(withAttributes: [.font: bold]).width
+            let head = MathDrawing.width(plain(text(header, c)), font: bold)
             // A header wraps onto two lines before it widens its column past the cells under it.
-            let cells = rows.map { (plain(text($0, c)) as NSString).size(withAttributes: [.font: body]).width }.max() ?? 0
+            let cells = rows.map { MathDrawing.width(plain(text($0, c)), font: body) }.max() ?? 0
             let need = max(cells, min(head, max(cells, head / 2 + 8)))
             return min(max(ceil(need) + 2, 44), cap) + Self.padding * 2
         }
     }
 
     private func cell(_ text: String, width: CGFloat, numeric trailing: Bool, header isHeader: Bool) -> some View {
-        Text(inlineText(text))
+        richText(text, style: .subheadline, dark: colorScheme == .dark)
             .font(isHeader ? .subheadline.weight(.semibold) : trailing ? .subheadline.monospacedDigit() : .subheadline)
             .foregroundStyle(LumenPalette.ink)
             .multilineTextAlignment(trailing ? .trailing : .leading)

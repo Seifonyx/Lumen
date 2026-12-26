@@ -23,7 +23,7 @@ class ArtifactCollectionTests(unittest.TestCase):
                      'voiceAndShortcutsSent'),
             'features': ('deletedContentCleaned', 'revisionVersionsPreserved', 'temporaryContentAbsent', 'autoRouteRecorded', 'memoryRoundtrip'),
         }
-        self.counts = {'sync': 11, 'features': 12}
+        self.counts = {'sync': 11, 'features': 13}
         for profile in ('compact', 'regular'):
             for shard in ('sync', 'features'):
                 folder = self.source / f'native-ios-{self.sha}-{profile}-{shard}'

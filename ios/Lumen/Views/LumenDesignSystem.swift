@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import LumenCore
 
 // Shared native design tokens. These resolve from the current appearance,
 // including the System / Light / Dark setting inside Lumen.
@@ -58,6 +59,32 @@ enum LumenPalette {
     static let controlStroke = adaptive(
         UIColor(red: 0.875, green: 0.890, blue: 0.910, alpha: 1),
         UIColor(red: 0.192, green: 0.212, blue: 0.243, alpha: 1))
+}
+
+extension LumenPalette {
+    /// Code colours: quiet, and at least 4.5:1 on a code block in Light and Dark.
+    static func code(_ token: CodeHighlighter.Token) -> Color {
+        switch token {
+        case .keyword: keywordCode
+        case .string: stringCode
+        case .number: numberCode
+        case .type: typeCode
+        case .function: functionCode
+        case .comment: commentCode
+        }
+    }
+    private static func hex(_ light: UInt32, _ dark: UInt32) -> Color {
+        func colour(_ v: UInt32) -> UIColor {
+            UIColor(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+        }
+        return adaptive(colour(light), colour(dark))
+    }
+    private static let keywordCode = hex(0x8A3A86, 0xE39BE0)
+    private static let stringCode = hex(0x2C6E49, 0x8FD0A5)
+    private static let numberCode = hex(0x9A5200, 0xEFB36B)
+    private static let typeCode = hex(0x1F5FA8, 0x8BBCF5)
+    private static let functionCode = hex(0x4A55B5, 0xB1B8FF)
+    private static let commentCode = hex(0x5D6875, 0x98A3B1)
 }
 
 enum LumenRadius {

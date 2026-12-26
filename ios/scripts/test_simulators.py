@@ -106,6 +106,7 @@ SHARDS = {
         'testMemoryIsUsedAndRepliesCanSaveToIt',
         'testAReplyKeepsGoingAfterLeavingAndNotifiesWhenDone',
         'testTalkHoldsASpokenConversation',
+        'testRepliesShowMathsDiagramsAndPages',
     ),
 }
 

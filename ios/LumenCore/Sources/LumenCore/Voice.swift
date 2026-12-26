@@ -21,8 +21,10 @@ public enum SpeechText {
                 parts.append(inline(text))
             case .list(_, let items):
                 parts.append(items.map { inline($0.text) }.joined(separator: "\n"))
-            case .code:
-                parts.append("Code block.")
+            case .code(let language, let code, _):
+                parts.append(DiagramSource.isDiagram(language: language, code: code) ? "Diagram." : WebDraft(language: language, code: code).map { $0.title + "." } ?? "Code block.")
+            case .math(let latex, _):
+                parts.append(MathPlain.text(latex))
             case .table(let header, let rows):
                 parts.append(([header] + rows).map { $0.map(inline).joined(separator: ", ") }.joined(separator: ".\n"))
             case .rule:
@@ -33,7 +35,7 @@ public enum SpeechText {
     }
 
     static func inline(_ text: String) -> String {
-        var result = text
+        var result = InlineMath.plain(text)
         // Images and links keep their words only.
         result = result.replacing(/!?\[([^\]]*)\]\([^)]*\)/) { String($0.output.1) }
         result = result.replacing(/`([^`]*)`/) { String($0.output.1) }

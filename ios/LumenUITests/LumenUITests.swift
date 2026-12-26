@@ -1005,6 +1005,45 @@ final class LumenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Dictated fixture question"].exists)
     }
 
+    func testRepliesShowMathsDiagramsAndPages() {
+        executionTimeAllowance = 240
+        launchCleanChat()
+        defer { app.terminate() }
+        signInAndChooseModel()
+        enterDraft("RICH_FIXTURE")
+        app.buttons["sendMessage"].tap()
+        XCTAssertTrue(app.staticTexts["That is all."].waitForExistence(timeout: 20))
+        let formula = app.descendants(matching: .any)["replyMath"].firstMatch
+        XCTAssertTrue(formula.waitForExistence(timeout: 5), "A formula on its own line is drawn")
+        XCTAssertEqual(formula.label, "a/b = √2")
+        XCTAssertTrue(app.staticTexts["Swift"].exists, "A code block names its language")
+        let diagram = app.buttons["replyDiagram"]
+        XCTAssertTrue(diagram.waitForExistence(timeout: 25), "The diagram is drawn, its label repaired")
+        capture("rich-reply")
+        let page = app.buttons["replyPage"]
+        XCTAssertTrue(page.exists)
+        XCTAssertEqual(page.label, "Fixture page, Web page")
+        if !page.isHittable { app.swipeUp() }
+        capture("rich-reply-page")
+        page.tap()
+        let press = app.webViews.buttons["Press me"]
+        XCTAssertTrue(press.waitForExistence(timeout: 15), "The page opens live")
+        press.tap()
+        XCTAssertTrue(app.webViews.buttons["Pressed"].waitForExistence(timeout: 5), "Its script runs")
+        capture("page-preview")
+        app.buttons["Code"].tap()
+        XCTAssertTrue(app.staticTexts["HTML"].waitForExistence(timeout: 5))
+        app.buttons["closePreview"].tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        while !diagram.isHittable, diagram.frame.minY < 0 { app.swipeDown() }
+        diagram.tap()
+        XCTAssertTrue(app.buttons["closePreview"].waitForExistence(timeout: 10))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        capture("diagram-preview")
+        app.buttons["closePreview"].tap()
+        XCTAssertTrue(app.buttons["closePreview"].waitForNonExistence(timeout: 5))
+    }
+
     func testVoiceSiriAndLinksStartChats() {
         // Talk instead of typing (the simulator has no microphone, so the recogniser is simulated), hear a reply
         // read aloud, and start chats from a lumen:// link (fills in only) and Ask Lumen (sends; the emulator

@@ -47,6 +47,7 @@ import Testing
     @Test func mathsReadsInPlainCharacters() {
         #expect(MathPlain.text("M = P\\,\\frac{r(1+r)^{n}}{(1+r)^n - 1}") == "M = P r(1+r)ⁿ/((1+r)ⁿ - 1)" || MathPlain.text("M = P\\,\\frac{r(1+r)^{n}}{(1+r)^n - 1}") == "M = P (r(1+r)ⁿ)/((1+r)ⁿ - 1)")
         #expect(MathPlain.text("x^2 + y_1 \\leq \\sqrt{2}") == "x² + y₁ ≤ √2")
+        #expect(InlineMath.plain("The area is $\\pi r^2$.") == "The area is π r².")
         #expect(MathPlain.text("\\sum_{i=1}^{n} i \\in \\mathbb{N} \\tag{1}") == "∑ᵢ₌₁ⁿ i ∈ ℕ")
         #expect(MathPlain.text("\\begin{cases} a & b \\\\ c \\end{cases}") == "a b\nc")
         #expect(MathPlain.text("\\") == "")

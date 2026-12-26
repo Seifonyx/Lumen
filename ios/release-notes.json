@@ -1,11 +1,8 @@
 {
-  "title": "Replies you can see · 0.14.0",
-  "description": "Maths, coloured code, diagrams, live web pages and proper chat names.",
+  "title": "Steadier diagrams · 0.14.1",
+  "description": "Diagrams wait for a slow start instead of turning into code.",
   "notes": [
-    "Maths is drawn as real formulas, in sentences, lists and tables.",
-    "Code is coloured, in more than twenty languages.",
-    "Lumen can draw diagrams right in a reply. Tap one to zoom in or share it.",
-    "Ask for a page, tool or small game and it appears in the chat as a picture. Tap it to use it.",
-    "Chats get a short proper name after the first answer. A name you type is never changed."
+    "A diagram no longer turns into code when the app is slow to get going, and most are ready sooner.",
+    "VoiceOver reads formulas inside a sentence, heading or table."
   ]
 }

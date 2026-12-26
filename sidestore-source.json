@@ -13,6 +13,15 @@
       "tintColor": "0b0b0c",
       "versions": [
         {
+          "version": "0.14.1",
+          "date": "2026-12-26",
+          "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.14.1/Lumen.ipa",
+          "size": 11221028,
+          "sha256": "04e132823484a0ca427c77e0339b000011ba41de0f345f2fa1d2a29cddf9b332",
+          "minOSVersion": "26.0",
+          "localizedDescription": "Diagrams wait for a slow start instead of turning into code.\n\n\u2022 A diagram no longer turns into code when the app is slow to get going, and most are ready sooner.\n\u2022 VoiceOver reads formulas inside a sentence, heading or table."
+        },
+        {
           "version": "0.14.0",
           "date": "2026-12-26",
           "downloadURL": "https://github.com/Seifonyx/Lumen/releases/download/native-ios-v0.14.0/Lumen.ipa",

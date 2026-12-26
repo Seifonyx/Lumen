@@ -135,6 +135,7 @@ import LumenCore
             let layouts = SharedLayouts.layouts(from: settings)
             let projects = ProjectSettings.projects(from: settings)
             let personalization = Personalization(settings: settings)
+            let names = settings?["autoTitle"] as? Bool ?? true
             Task { @MainActor [weak self] in
                 guard let self, self.epoch == ticket else { return }
                 self.projects = projects
@@ -147,6 +148,8 @@ import LumenCore
                 else if confirmed, !self.engine.sections.isEmpty { self.saveSections(self.engine.sections) }
                 self.personalization = personalization
                 self.engine.personalization = personalization
+                // "Name chats automatically", as set on the web.
+                self.engine.namesChats = self.engine.webTools && names
                 self.engine.projectInstructions = Dictionary(projects.map { ($0.id, $0.instructions) }, uniquingKeysWith: { first, _ in first })
                 self.engine.projectNames = Dictionary(projects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             }

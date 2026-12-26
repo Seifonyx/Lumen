@@ -194,7 +194,7 @@ enum PDFMaker {
     static func html(_ markdown: String) -> String {
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
         func inline(_ s: String) -> String {
-            esc(s).replacingOccurrences(of: #"\*\*(.+?)\*\*"#, with: "<b>$1</b>", options: .regularExpression)
+            esc(InlineMath.plain(s)).replacingOccurrences(of: #"\*\*(.+?)\*\*"#, with: "<b>$1</b>", options: .regularExpression)
                 .replacingOccurrences(of: #"(?<![\w*])\*(?!\s)(.+?)\*"#, with: "<i>$1</i>", options: .regularExpression)
                 .replacingOccurrences(of: #"`([^`]+)`"#, with: "<code>$1</code>", options: .regularExpression)
         }
@@ -209,6 +209,7 @@ enum PDFMaker {
             case .code(_, let code, _): body += "<pre>\(esc(code))</pre>"
             case .table(let header, let rows):
                 body += "<table><tr>" + header.map { "<th>\(inline($0))</th>" }.joined() + "</tr>" + rows.map { "<tr>" + $0.map { "<td>\(inline($0))</td>" }.joined() + "</tr>" }.joined() + "</table>"
+            case .math(let latex, _): body += "<p style=\"text-align:center\"><i>\(esc(MathPlain.text(latex)).replacingOccurrences(of: "\n", with: "<br>"))</i></p>"
             case .rule: body += "<hr>"
             }
         }

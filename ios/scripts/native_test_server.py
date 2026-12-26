@@ -205,6 +205,12 @@ class Handler(BaseHTTPRequestHandler):
         if 'REMEMBER_THIS_FIXTURE' in prompt:
             # A reply that saves a memory, its hidden line split across tokens as a real stream would.
             tokens = ['Noted', ' for later.', '\n[[reme', 'mber: Likes fixture ', 'tests]]']
+        if 'RICH_FIXTURE' in prompt:
+            # Everything a reply can show besides words: a formula, coloured code, a diagram and a page.
+            tokens = ['The area is $\\pi r^2$.\n\n', '$$\\frac{a}{b} = \\sqrt{2}$$\n\n', '```swift\nlet a = 1 // one\n```\n\n',
+                      '```mermaid\nflowchart TD\nA[Fixture start (one)] --> B{Works?}\n```\n\n',
+                      '```html\n<!doctype html><html><head><title>Fixture page</title></head><body><h1>Fixture heading</h1>',
+                      '<button onclick="this.textContent=\'Pressed\'">Press me</button></body></html>\n```\n\nThat is all.']
         try:
             if 'THINK_FIXTURE' in prompt:
                 # A thinking model: its reasoning arrives first, apart from the answer.

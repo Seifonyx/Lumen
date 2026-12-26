@@ -1,11 +1,11 @@
 {
-  "title": "Answers you can rely on · 0.13.0",
-  "description": "Web search for every model, longer files and chats, and smarter use of free limits.",
+  "title": "Replies you can see · 0.14.0",
+  "description": "Maths, coloured code, diagrams, live web pages and proper chat names.",
   "notes": [
-    "Web search and deep research work with any model. Add a free Tavily key in Settings › Providers › Web search.",
-    "Attach Word, Excel and PowerPoint files, scanned PDFs, and much longer documents. Scans are read on your iPhone.",
-    "Each model gets as much of your chat and files as it can read. When a long chat no longer fits, Lumen shortens the earlier part instead of forgetting it.",
-    "A model whose free messages are used up is skipped until they come back. The model list shows when.",
-    "Auto knows Google's newest free models, and keeps the strongest for hard questions."
+    "Maths is drawn as real formulas, in sentences, lists and tables.",
+    "Code is coloured, in more than twenty languages.",
+    "Lumen can draw diagrams right in a reply. Tap one to zoom in or share it.",
+    "Ask for a page, tool or small game and it appears in the chat as a picture. Tap it to use it.",
+    "Chats get a short proper name after the first answer. A name you type is never changed."
   ]
 }

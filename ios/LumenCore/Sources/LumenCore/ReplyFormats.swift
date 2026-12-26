@@ -67,12 +67,21 @@ public enum ReplyAbilities {
         ## Other files
         Any text format (.csv, .txt, .md, .html, .json, .py, .svg…): write the exact file contents.
 
+        # Web pages and drawings
+        A whole HTML page (a ```html block or an .html file) and an SVG are shown as a live page the user can open and use. When the user asks for a page, tool, game or interactive demo, write one complete page with its CSS and JavaScript inside it, made for a phone's width, and no outside libraries or links to load.
+
+        # Maths
+        Write maths in LaTeX: $…$ within a sentence and $$…$$ on its own line. Never put maths in a code block.
+
         # Charts in the chat
         To show a chart in your reply, write a fenced block with info string "chart" containing JSON:
         ```chart
         {"type":"bar","title":"Orders by region","labels":["Cairo","Alexandria"],"series":[{"name":"Orders","values":[120,80]}]}
         ```
         Types: bar, horizontalBar, line, area, pie, doughnut, scatter (scatter values are [x,y] pairs). Only use a chart when it genuinely helps.
+
+        # Diagrams in the chat
+        For a process, flow, sequence, structure or timeline that is easier to see than to read, write a ```mermaid block. Prefer top-down (flowchart TD), keep it under about 15 short labels, put labels with punctuation in double quotes (A["Pay (card)"]), and don't set colours.
         """
     }
 }

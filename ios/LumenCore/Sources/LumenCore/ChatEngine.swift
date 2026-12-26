@@ -55,6 +55,11 @@ public struct HistoryLoadTicket: Sendable {
     @ObservationIgnored public var webSearcher: (@MainActor () -> WebSearcher?)?
     /// A quick model with plenty of free messages, for shortening long chats.
     @ObservationIgnored public var recapHelper: (@MainActor () -> ReplyAttempt?)?
+    /// Gives a new chat a proper name after its first answer (the account's "Name chats automatically").
+    @ObservationIgnored public var namesChats = false
+    /// How often naming a chat was tried, so a model that can't isn't asked after every reply.
+    @ObservationIgnored private var namingTries: [String: Int] = [:]
+    @ObservationIgnored public private(set) var namingTask: Task<Void, Never>?
     @ObservationIgnored public var linkReader = LinkReader()
     /// Makes the picture a message asks for, with the image provider you connected. Nil when none is connected.
     /// The parts of a project's files that fit a question. Nil without project files.
@@ -231,7 +236,8 @@ public struct HistoryLoadTicket: Sendable {
         return true
     }
 
-    private func updateMetadata(id: String, patch: ChatMetadataPatch) -> Bool {
+    /// `quiet` for a change you didn't make yourself: it keeps the chat's place in the list and any message on screen.
+    private func updateMetadata(id: String, patch: ChatMetadataPatch, quiet: Bool = false) -> Bool {
         guard let target = savedConversations.first(where: { $0.id == id }) else { return false }
         let root = target.lineageRootID ?? target.id
         let members = savedConversations.filter { ($0.lineageRootID ?? $0.id) == root }
@@ -239,7 +245,7 @@ public struct HistoryLoadTicket: Sendable {
         for var chat in members {
             if currentConversation.id == chat.id { chat = currentConversation }
             patch.apply(to: &chat)
-            chat.updatedAt = Date()
+            if !quiet { chat.updatedAt = Date() }
             pendingMetadata[chat.id, default: []].append(patch)
             upsert(chat)
             if currentConversation.id == chat.id { currentConversation = chat }
@@ -248,7 +254,7 @@ public struct HistoryLoadTicket: Sendable {
             currentConversation = previous; savedConversations = savedBefore; pendingMetadata = pendingBefore
             return false
         }
-        errorMessage = nil
+        if !quiet { errorMessage = nil }
         return true
     }
 
@@ -300,7 +306,7 @@ public struct HistoryLoadTicket: Sendable {
         revision.pinned = original.pinned
         revision.archived = original.archived
         revision.historyLoaded = true
-        if index == 0, let text, original.title == String(selected.content.prefix(32)) { revision.title = String(text.prefix(32)) }
+        if index == 0, let text, ChatTitle.isAutomatic(original.title, first: selected), !ChatTitle.snippet(text).isEmpty { revision.title = ChatTitle.snippet(text) }
         let context: ReplyContext
         do { context = try prepareReply(for: revision, model: model) }
         catch { errorMessage = error.localizedDescription; return nil }
@@ -669,6 +675,7 @@ public struct HistoryLoadTicket: Sendable {
                 if case .error = reply.status { failed = true }
                 onReplyFinished?(ReplyFinished(accountID: account, chatID: chatID, title: currentConversation.title,
                                                text: reply.content, failed: failed, temporary: isTemporary))
+                if !failed { nameChat(answeredBy: attempts.first { $0.model.id == reply.modelID } ?? attempts[0]) }
             }
         }
         return streamingTask!
@@ -1004,6 +1011,33 @@ public struct HistoryLoadTicket: Sendable {
         currentConversation.summary = summary
         contextOmittedMessageCount = 0
         return Recap.block(summary)
+    }
+
+    /// Names this chat from what it is about, unless you already did. Work in the background: the next message never
+    /// waits for it, and when it fails the chat keeps the beginning of its first message.
+    private func nameChat(answeredBy attempt: ReplyAttempt) {
+        let chat = currentConversation, account = accountID
+        guard namesChats, !isTemporary, namingTries[chat.id, default: 0] < 2, let first = chat.messages.first(where: { $0.role == .user }),
+              ChatTitle.isAutomatic(chat.title, first: first), let prompt = ChatTitle.prompt(chat) else { return }
+        namingTries[chat.id, default: 0] += 1
+        // What you say to your own or an uncensored model isn't passed to another one.
+        let own = attempt.model.isOnOwnEndpoint || attempt.model.isUncensored
+        let helpers = own ? [attempt] : [recapHelper?(), attempt].compactMap { $0 }
+        namingTask = Task { [weak self] in
+            for helper in helpers {
+                guard let self else { return }
+                let reply = try? await collect(helper, prompt: prompt, tools: .none, limit: .seconds(25)).text
+                guard accountID == account else { return }
+                let title = reply.flatMap(ChatTitle.clean)
+                Diagnostics.log(.reply, "named", ["chat": Diagnostics.hash(chat.id), "model": helper.model.providerId + ":" + helper.model.id, "made": title != nil])
+                guard let title else { continue }
+                // Renamed or deleted meanwhile: leave it.
+                let now = currentConversation.id == chat.id ? currentConversation : savedConversations.first { $0.id == chat.id }
+                guard now?.title == chat.title, !pendingDeletions.contains(chat.id) else { return }
+                _ = updateMetadata(id: chat.id, patch: ChatMetadataPatch(title: title), quiet: true)
+                return
+            }
+        }
     }
 
     private func note(_ text: String, on replyID: String) {

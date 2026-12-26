@@ -93,6 +93,10 @@ public enum OfficeWriter {
                 }.joined()
             case .table(let header, let rows):
                 xml += table(header: header, rows: rows, theme: theme)
+            case .math(let latex, _):
+                for line in MathPlain.text(latex).split(separator: "\n") {
+                    xml += paragraph(runs: [Run(text: String(line), italic: true)], extra: "<w:jc w:val=\"center\"/>")
+                }
             case .rule:
                 xml += "<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"BFBFBF\"/></w:pBdr></w:pPr></w:p>"
             }
@@ -126,7 +130,7 @@ public enum OfficeWriter {
 
     /// **bold**, *italic*, `code` and [links](…) as runs; other Markdown and HTML tags are dropped.
     static func runs(_ text: String) -> [Run] {
-        var source = text.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        var source = InlineMath.plain(text).replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         source = source.replacingOccurrences(of: #"</?(span|mark|u|sup|sub|br)[^>]*>"#, with: "", options: .regularExpression)
         var result: [Run] = []
         var current = Run(text: "")

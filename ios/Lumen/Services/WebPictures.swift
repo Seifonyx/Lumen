@@ -210,12 +210,36 @@ import LumenCore
     private static func colours(dark: Bool) -> [String: String] {
         let ink = dark ? "#f5f8fd" : "#1b202a", line = dark ? "#8d99a9" : "#6b7785", node = dark ? "#25282e" : "#eef0f3"
         let edge = dark ? "#5d6673" : "#a9b3bf", surface = dark ? "#17191d" : "#ffffff"
+        // Slices and branches, each its own quiet tint with the same readable text on all of them.
+        let tints = dark ? ["#34496b", "#6a4526", "#2c5a41", "#633554", "#4b3f74", "#5e5020", "#25555d", "#434a54"]
+            : ["#cfdcf0", "#f6d9c2", "#cfe8d8", "#ecd0e2", "#dcd3f1", "#f3e6b8", "#cbe6ea", "#dde1e7"]
+        var colours = base(dark: dark, ink: ink, line: line, node: node, edge: edge, surface: surface)
+        for (index, tint) in tints.enumerated() {
+            colours["pie\(index + 1)"] = tint
+            colours["cScale\(index)"] = tint
+            colours["cScaleLabel\(index)"] = ink
+            colours["cScaleInv\(index)"] = edge
+            // A mind map's centre and a git graph's branches.
+            colours["git\(index)"] = tint
+            colours["gitBranchLabel\(index)"] = ink
+        }
+        return colours
+    }
+
+    private static func base(dark: Bool, ink: String, line: String, node: String, edge: String, surface: String) -> [String: String] {
         return ["darkMode": dark ? "true" : "", "background": surface, "primaryColor": node, "mainBkg": node, "secondaryColor": surface, "tertiaryColor": surface,
                 "primaryTextColor": ink, "secondaryTextColor": ink, "tertiaryTextColor": ink, "textColor": ink, "titleColor": ink, "nodeTextColor": ink,
                 "primaryBorderColor": edge, "secondaryBorderColor": edge, "tertiaryBorderColor": edge, "nodeBorder": edge, "clusterBkg": surface, "clusterBorder": edge,
                 "lineColor": line, "edgeLabelBackground": surface, "actorBkg": node, "actorBorder": edge, "actorTextColor": ink, "signalColor": line,
                 "signalTextColor": ink, "labelBoxBkgColor": node, "labelBoxBorderColor": edge, "labelTextColor": ink, "loopTextColor": ink,
-                "noteBkgColor": node, "noteBorderColor": edge, "noteTextColor": ink, "activationBkgColor": node, "activationBorderColor": line]
+                "noteBkgColor": node, "noteBorderColor": edge, "noteTextColor": ink, "activationBkgColor": node, "activationBorderColor": line,
+                "pieStrokeColor": surface, "pieOuterStrokeColor": edge, "pieOuterStrokeWidth": "1px", "pieOpacity": "1", "pieSectionTextColor": ink,
+                "pieTitleTextColor": ink, "pieLegendTextColor": ink, "sectionBkgColor": node, "altSectionBkgColor": surface, "gridColor": edge,
+                "taskBkgColor": tintedTask(dark), "taskBorderColor": edge, "taskTextColor": ink, "taskTextOutsideColor": ink, "taskTextDarkColor": ink]
+    }
+
+    private static func tintedTask(_ dark: Bool) -> String {
+        dark ? "#34496b" : "#cfdcf0"
     }
 
     /// The drawing page stays ready while diagrams keep coming, and is let go a minute after the last one.

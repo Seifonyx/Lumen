@@ -1,6 +1,6 @@
 # Lumen handoff
 
-Updated 2026-12-25. Supersedes every earlier checkpoint in this file.
+Updated 2026-12-26. Supersedes every earlier checkpoint in this file.
 
 ## What Lumen is
 
@@ -13,15 +13,20 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
+- **In progress: 0.14.1 "Steadier diagrams", iPhone only (branch `native/slow-start-0.14.1`).** The 0.14.0 screen tests found it: on a slow first start the drawing page needed about 8 s, the limit was 8 s, and one miss left that diagram as code until the app was restarted.
+  - `WebPictures`: the page starts while a diagram is still being written (`prepareForDiagrams`), limits are 15-20 s, and only a second miss counts as impossible. The log's `picture` line has `late`.
+  - VoiceOver skipped formulas set in a line of text: `readsFormulas(in:)` reads the line out as words.
+  - The UI test looked parts up by identifier, but the message row's identifier covers its children; it now uses what VoiceOver reads.
+  - Next: build and IPA checks, release, then read the UI shards.
 - **Released: 0.14.0 "Replies you can see", iPhone only (PR #197, merge 91df9cdf, `native-ios-v0.14.0`; feed and IPA match, sha256 d10b5bbfb8…, 11215414 bytes). Update 2 of the owner-approved plan (2026-12-26). No web change, no deploy.**
   - Maths: `MathText.swift` finds formulas; `MathViews.swift` draws them with SwiftMath 1.8.1 (MIT), set in the line or on their own. A post-build script keeps only the Latin Modern typeface. SwiftMath stops the app if its bundle is missing, so `MathDrawing` checks for it and falls back to plain characters.
   - Code: `CodeHighlighter.swift`; colours in `LumenPalette.code`, at least 4.5:1.
   - Previews: `WebDraft`/`DiagramSource` (core), `WebPictures.swift` (one out-of-sight web view at a time, no connection), `PreviewViews.swift` (cards and the full-screen page). Mermaid 13.0.0 (MIT) is in `ios/Lumen/Resources`. A diagram that can't be drawn stays code. A live page opened by the user can reach the internet; its picture in the chat can't.
   - Chat names: `ChatTitle.swift`, `ChatEngine.nameChat` after an answer; own and uncensored models name only their own chats; the web's `autoTitle: false` is respected. A typed name is never changed. An old chat is named the next time it is written in.
-  - Checks: 300 core tests, app syntax check, packaging tests (the executable-bit one fails on Windows only), and twelve kinds of diagram drawn in WebKit with the app's own script. PR run 51931264924: core, simulator build, IPA and its verification passed; **both UI shards were still running at release (check them)**.
+  - Checks: 300 core tests, app syntax check, packaging tests (the executable-bit one fails on Windows only), and twelve kinds of diagram drawn in WebKit with the app's own script. PR run 51931264924: core, simulator build, IPA and its verification passed; **compact/sync passed after release; in regular/features 13 of 14 passed and the new `testRepliesShowMathsDiagramsAndPages` failed twice** (see 0.14.1).
   - Unverified: everything on a real phone.
   - **Held back: `web/diagrams` (local branch, not pushed)** draws the same diagrams on the website. The owner hasn't asked for it, and the website takes fixes only. Type check, unit tests and a browser test pass in Chromium and WebKit. The isolation check fails until the owner approves changing `src/lib/ai/instructions.js`; that branch also adds a Mermaid entry to the audit's network list (its state diagrams have a method named `fetch()`; no network code). Until then a diagram made on the iPhone shows as code on the web.
-  - Next: read the UI shards and fix what they find; the owner decides on `web/diagrams` (asked 2026-12-26); then Update 3 after their go-ahead.
+  - Next: the owner decides on `web/diagrams` (asked 2026-12-26); then Update 3 after their go-ahead.
 - **Released: 0.13.0 "Answers you can rely on" + web (PR #195, merge 48c37e18, `native-ios-v0.13.0`; feed and IPA match, sha256 a99204f09a…, 9271784 bytes; web deployed as canvas from 7cfb267a, Deploy run 51828468333, live entry index-CmxQG9Lb.js). Update 1 of the owner-approved plan (2026-12-25).**
   - Why: Google's pricing page says search grounding is "not available" on the free tier for its current chat models; the iPhone capped every request at 48 KB; daily limits weren't tracked; `gemini-helium` (free, 2026-12-18) was marked paid and weak; Cerebras has no lasting free plan.
   - Web search: `WebSearch.swift` / `src/lib/web-search.ts` call `api.tavily.com` with the owner's key (approved endpoint), only the search words. Used for any model and for deep research; Gemini's own search is the fallback, and a refusal of it (429) retries without search. The key: Keychain slot `tavily`; account field `tavilyKey`, written by the web only. A key added on the iPhone isn't uploaded, like the others.

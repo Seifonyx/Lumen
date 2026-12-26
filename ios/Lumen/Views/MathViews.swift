@@ -59,7 +59,7 @@ import LumenCore
             next += 1
             let words = MathPlain.text(latex)
             if let drawn = MathDrawing.formula(latex, size: size, display: false, dark: dark, muted: muted) {
-                result = result + Text(Image(uiImage: drawn.image)).baselineOffset(-drawn.descent).accessibilityLabel(words)
+                result = result + Text(Image(uiImage: drawn.image)).baselineOffset(-drawn.descent)
             } else {
                 result = result + Text(words).italic()
             }
@@ -69,6 +69,22 @@ import LumenCore
     }
     if start < value.endIndex { result = result + Text(AttributedString(value[start...])) }
     return result
+}
+
+extension View {
+    /// VoiceOver passes over pictures set in a line of text, so a line with formulas in it is read out as words.
+    @ViewBuilder func readsFormulas(in text: String) -> some View {
+        let (source, formulas) = InlineMath.extract(text)
+        if formulas.isEmpty { self } else { accessibilityLabel(spokenLine(source, formulas: formulas)) }
+    }
+}
+
+@MainActor private func spokenLine(_ source: String, formulas: [InlineMath.Formula]) -> String {
+    var line = "", next = formulas.makeIterator()
+    for character in inlineText(source).characters {
+        if character == InlineMath.placeholder, let formula = next.next() { line += MathPlain.text(formula.latex) } else { line.append(character) }
+    }
+    return line
 }
 
 /// Words of a reply; a formula on its own line, or too wide for the text, is set apart below them.
@@ -93,6 +109,7 @@ struct RichParagraph: View {
                         .font(.body)
                         .lineSpacing(4)
                         .fixedSize(horizontal: false, vertical: true)
+                        .readsFormulas(in: words)
                 case .display(let latex):
                     MathBlock(latex: latex, closed: true, muted: muted)
                 }

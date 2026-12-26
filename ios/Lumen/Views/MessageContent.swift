@@ -67,6 +67,7 @@ private struct MarkdownBlockView: View {
             richText(text, sources: sources, style: level == 1 ? .title3 : level == 2 ? .headline : .subheadline, dark: colorScheme == .dark)
                 .font(level == 1 ? .title3.weight(.bold) : level == 2 ? .headline : .subheadline.weight(.semibold))
                 .padding(.top, level <= 2 ? 6 : 2)
+                .readsFormulas(in: text)
                 .accessibilityAddTraits(.isHeader)
         case .list(_, let items):
             // Every number in one column, wide enough for the longest ("10."), so the text beside them lines up
@@ -241,6 +242,7 @@ private struct MarkdownTable: View {
             .multilineTextAlignment(trailing ? .trailing : .leading)
             .lineSpacing(2)
             .fixedSize(horizontal: false, vertical: true)
+            .readsFormulas(in: text)
             .padding(.horizontal, Self.padding)
             .padding(.vertical, 9)
             .frame(width: width, alignment: trailing ? .topTrailing : .topLeading)

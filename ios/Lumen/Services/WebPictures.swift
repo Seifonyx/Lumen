@@ -20,7 +20,12 @@ import LumenCore
     static let pageSize = CGSize(width: 390, height: 264)
 
     private let cache = NSCache<NSString, Picture>()
+    /// What can't be drawn at all, so it isn't tried again.
     private var failed = Set<String>()
+    /// How often a picture ran out of time. The first web page an app opens can take many seconds to start, so
+    /// once is no reason to give up on it.
+    private var late: [String: Int] = [:]
+    private var ranOut = false
     private var last: Task<Void, Never>?
     private var offline: WKContentRuleList?
     private var artist: WKWebView?
@@ -53,7 +58,13 @@ import LumenCore
             artistUses += 1
             let use = artistUses
             for source in [DiagramSource.clean(code), DiagramSource.repaired(code)] {
-                guard let drawn = await draw(source, dark: dark, in: web) else { continue }
+                guard let drawn = await draw(source, dark: dark, in: web) else {
+                    guard ranOut else { continue }
+                    // It may still be busy with this one: the next diagram gets a new page.
+                    leave(web)
+                    artist = nil
+                    return nil
+                }
                 web.frame = CGRect(origin: .zero, size: drawn.size)
                 guard let image = await snapshot(web, size: drawn.size) else { break }
                 putAwayLater(after: use)
@@ -61,6 +72,17 @@ import LumenCore
             }
             putAwayLater(after: use)
             return nil
+        }
+    }
+
+    /// Starts the drawing page while a diagram is still being written, so it is ready when the last line arrives.
+    func prepareForDiagrams() {
+        guard artist == nil else { return }
+        let before = last
+        last = Task { @MainActor in
+            await before?.value
+            guard await self.diagramStage() != nil else { return }
+            self.putAwayLater(after: self.artistUses)
         }
     }
 
@@ -72,12 +94,16 @@ import LumenCore
         let task = Task { @MainActor () -> Picture? in
             await before?.value
             if let hit = self.cached(key) { return hit }
+            if self.failed.contains(key) { return nil }
             let start = ContinuousClock.now
+            self.ranOut = false
             let made = await make()
             if let made {
                 self.cache.setObject(made, forKey: key as NSString, cost: Int(made.image.size.width * made.image.size.height * made.image.scale * made.image.scale * 4))
+            } else if self.ranOut, self.late[key, default: 0] == 0 {
+                self.late[key] = 1
             } else { self.failed.insert(key) }
-            Diagnostics.log(.ui, "picture", ["kind": String(key.prefix { $0 != "|" }), "made": made != nil, "ms": ContinuousClock.now - start])
+            Diagnostics.log(.ui, "picture", ["kind": String(key.prefix { $0 != "|" }), "made": made != nil, "late": self.ranOut, "ms": ContinuousClock.now - start])
             return made
         }
         last = Task { _ = await task.value }
@@ -89,7 +115,10 @@ import LumenCore
     /// A web view behind the app's own screen, where it draws but can't be seen, touched or read out.
     private func stage(size: CGSize, script: String?) async -> WKWebView? {
         guard let rules = await offlineRules(),
-              let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first(where: \.isKeyWindow) else { return nil }
+              let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first(where: \.isKeyWindow) else {
+            ranOut = true
+            return nil
+        }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(rules)
@@ -117,10 +146,12 @@ import LumenCore
     }
 
     private func loaded(_ web: WKWebView) async -> Bool {
-        for _ in 0..<80 {
+        let end = ContinuousClock.now + .seconds(15)
+        while ContinuousClock.now < end {
             try? await Task.sleep(for: .milliseconds(50))
             if !web.isLoading { return true }
         }
+        ranOut = true
         return false
     }
 
@@ -128,7 +159,13 @@ import LumenCore
     @MainActor private final class Answer<Value: Sendable> {
         private var continuation: CheckedContinuation<Value?, Never>?
         init(_ continuation: CheckedContinuation<Value?, Never>) { self.continuation = continuation }
-        func give(_ value: Value?) { continuation?.resume(returning: value); continuation = nil }
+        /// Whether this was the first answer.
+        @discardableResult func give(_ value: Value?) -> Bool {
+            guard let continuation else { return false }
+            self.continuation = nil
+            continuation.resume(returning: value)
+            return true
+        }
     }
 
     private func snapshot(_ web: WKWebView, size: CGSize) async -> UIImage? {
@@ -136,10 +173,10 @@ import LumenCore
             let answer = Answer<UIImage>(continuation)
             let configuration = WKSnapshotConfiguration()
             configuration.rect = CGRect(origin: .zero, size: size)
-            web.takeSnapshot(with: configuration) { image, _ in MainActor.assumeIsolated { answer.give(image) } }
+            web.takeSnapshot(with: configuration) { image, _ in MainActor.assumeIsolated { _ = answer.give(image) } }
             Task { @MainActor in
-                try? await Task.sleep(for: .seconds(5))
-                answer.give(nil)
+                try? await Task.sleep(for: .seconds(10))
+                if answer.give(nil) { self.ranOut = true }
             }
         }
     }
@@ -196,12 +233,15 @@ import LumenCore
                 let arguments: [String: Any] = ["source": source, "id": id, "colours": Self.colours(dark: dark)]
                 let result = (try? await web.callAsyncJavaScript(draw, arguments: arguments, in: nil, contentWorld: .page)) as? [String: Any]
                 guard let width = (result?["width"] as? NSNumber)?.doubleValue, let height = (result?["height"] as? NSNumber)?.doubleValue,
-                      let svg = result?["svg"] as? String, width > 0, height > 0, width <= 3_000, height <= 5_000 else { return answer.give(nil) }
+                      let svg = result?["svg"] as? String, width > 0, height > 0, width <= 3_000, height <= 5_000 else {
+                    answer.give(nil)
+                    return
+                }
                 answer.give(Drawn(size: CGSize(width: width, height: height), svg: svg))
             }
             Task { @MainActor in
-                try? await Task.sleep(for: .seconds(8))
-                answer.give(nil)
+                try? await Task.sleep(for: .seconds(20))
+                if answer.give(nil) { self.ranOut = true }
             }
         }
     }

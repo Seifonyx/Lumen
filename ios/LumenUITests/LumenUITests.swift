@@ -1006,23 +1006,22 @@ final class LumenUITests: XCTestCase {
     }
 
     func testRepliesShowMathsDiagramsAndPages() {
-        executionTimeAllowance = 240
+        executionTimeAllowance = 300
         launchCleanChat()
         defer { app.terminate() }
         signInAndChooseModel()
         enterDraft("RICH_FIXTURE")
         app.buttons["sendMessage"].tap()
         XCTAssertTrue(app.staticTexts["That is all."].waitForExistence(timeout: 20))
-        let formula = app.descendants(matching: .any)["replyMath"].firstMatch
-        XCTAssertTrue(formula.waitForExistence(timeout: 5), "A formula on its own line is drawn")
-        XCTAssertEqual(formula.label, "a/b = √2")
+        // The reply row's identifier covers its children, so they are found by what VoiceOver reads.
+        XCTAssertTrue(app.images["a/b = √2"].firstMatch.waitForExistence(timeout: 5), "A formula on its own line is drawn")
+        XCTAssertTrue(app.staticTexts["The area is π r²."].exists, "A formula in a sentence is read out with it")
         XCTAssertTrue(app.staticTexts["Swift"].exists, "A code block names its language")
-        let diagram = app.buttons["replyDiagram"]
-        XCTAssertTrue(diagram.waitForExistence(timeout: 25), "The diagram is drawn, its label repaired")
+        let diagram = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Diagram: '")).firstMatch
+        XCTAssertTrue(diagram.waitForExistence(timeout: 45), "The diagram is drawn, its label repaired")
         capture("rich-reply")
-        let page = app.buttons["replyPage"]
+        let page = app.buttons["Fixture page, Web page"].firstMatch
         XCTAssertTrue(page.exists)
-        XCTAssertEqual(page.label, "Fixture page, Web page")
         if !page.isHittable { app.swipeUp() }
         capture("rich-reply-page")
         page.tap()
@@ -1033,15 +1032,16 @@ final class LumenUITests: XCTestCase {
         capture("page-preview")
         app.buttons["Code"].tap()
         XCTAssertTrue(app.staticTexts["HTML"].waitForExistence(timeout: 5))
-        app.buttons["closePreview"].tap()
+        let close = app.buttons["Close"].firstMatch
+        close.tap()
         XCTAssertTrue(page.waitForExistence(timeout: 5))
-        while !diagram.isHittable, diagram.frame.minY < 0 { app.swipeDown() }
+        for _ in 0..<3 where !diagram.isHittable { app.swipeDown() }
         diagram.tap()
-        XCTAssertTrue(app.buttons["closePreview"].waitForExistence(timeout: 10))
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         capture("diagram-preview")
-        app.buttons["closePreview"].tap()
-        XCTAssertTrue(app.buttons["closePreview"].waitForNonExistence(timeout: 5))
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
     }
 
     func testVoiceSiriAndLinksStartChats() {

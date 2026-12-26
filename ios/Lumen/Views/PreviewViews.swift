@@ -21,6 +21,7 @@ struct DiagramBlock: View {
             Label("Drawing a diagram…", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 .font(.subheadline)
                 .foregroundStyle(LumenPalette.muted)
+                .task { WebPictures.shared.prepareForDiagrams() }
         } else if failed || WebPictures.shared.hasFailed(key) {
             CodeBlock(language: "mermaid", code: code)
         } else {

@@ -13,11 +13,14 @@ Both share the same Google/Firebase account and Firestore data. The native app w
 
 ## Now
 
-- **In progress: 0.14.1 "Steadier diagrams", iPhone only (branch `native/slow-start-0.14.1`).** The 0.14.0 screen tests found it: on a slow first start the drawing page needed about 8 s, the limit was 8 s, and one miss left that diagram as code until the app was restarted.
+- **Released: 0.14.1 "Steadier diagrams", iPhone only (PR #198, merge bbfe6a1e, `native-ios-v0.14.1`; feed and IPA match, sha256 04e1328234…, 11221028 bytes). No web change, no deploy.** The 0.14.0 screen tests found it: on a slow first start the drawing page needed about 8 s, the limit was 8 s, and one miss left that diagram as code until the app was restarted.
   - `WebPictures`: the page starts while a diagram is still being written (`prepareForDiagrams`), limits are 15-20 s, and only a second miss counts as impossible. The log's `picture` line has `late`.
   - VoiceOver skipped formulas set in a line of text: `readsFormulas(in:)` reads the line out as words.
   - The UI test looked parts up by identifier, but the message row's identifier covers its children; it now uses what VoiceOver reads.
-  - Next: build and IPA checks, release, then read the UI shards.
+  - Checks: 300 core tests; PR run 51944673205 passed core, simulator build, IPA and both UI shards, `testRepliesShowMathsDiagramsAndPages` included (first try). `testAReplyKeepsGoingAfterLeavingAndNotifiesWhenDone` failed once and passed on its automatic retry: the notification never came. Likely the test: its reply lasts 7.5 s and the slow simulator pressed Home about 7.4 s after sending.
+  - **Waiting for the next release: `native/notify-0.14.2` (one commit, pushed, no PR).** The fixture's reply lasts 15 s in that test, and `ReplyNotifier` ends its background time only after iOS has taken the notification (before, it ended at once, so one could be lost). Syntax-checked only. Merge it into the next release's branch: an `ios/` merge to main without a new version makes publishing fail.
+  - Unverified: everything on a real phone.
+  - Next: the owner's report from the phone.
 - **Released: 0.14.0 "Replies you can see", iPhone only (PR #197, merge 91df9cdf, `native-ios-v0.14.0`; feed and IPA match, sha256 d10b5bbfb8…, 11215414 bytes). Update 2 of the owner-approved plan (2026-12-26). No web change, no deploy.**
   - Maths: `MathText.swift` finds formulas; `MathViews.swift` draws them with SwiftMath 1.8.1 (MIT), set in the line or on their own. A post-build script keeps only the Latin Modern typeface. SwiftMath stops the app if its bundle is missing, so `MathDrawing` checks for it and falls back to plain characters.
   - Code: `CodeHighlighter.swift`; colours in `LumenPalette.code`, at least 4.5:1.

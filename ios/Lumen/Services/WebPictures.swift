@@ -125,7 +125,7 @@ import LumenCore
     }
 
     /// The first answer wins: a page stuck in a loop never answers, so waiting ends after a few seconds.
-    @MainActor private final class Answer<Value> {
+    @MainActor private final class Answer<Value: Sendable> {
         private var continuation: CheckedContinuation<Value?, Never>?
         init(_ continuation: CheckedContinuation<Value?, Never>) { self.continuation = continuation }
         func give(_ value: Value?) { continuation?.resume(returning: value); continuation = nil }
@@ -171,7 +171,7 @@ import LumenCore
         """
     }
 
-    private struct Drawn { let size: CGSize; let svg: String }
+    private struct Drawn: Sendable { let size: CGSize; let svg: String }
 
     private func draw(_ source: String, dark: Bool, in web: WKWebView) async -> Drawn? {
         let draw = """

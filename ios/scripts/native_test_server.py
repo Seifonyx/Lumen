@@ -202,6 +202,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         tokens = ['A native ', 'streamed ', 'reply.'] if 'Stop' not in prompt else ['Partial reply. '] * 30
+        # Long enough that a slow simulator has left Lumen well before the reply ends.
+        if 'Stop by' in prompt: tokens = tokens * 2
         if 'REMEMBER_THIS_FIXTURE' in prompt:
             # A reply that saves a memory, its hidden line split across tokens as a real stream would.
             tokens = ['Noted', ' for later.', '\n[[reme', 'mber: Likes fixture ', 'tests]]']

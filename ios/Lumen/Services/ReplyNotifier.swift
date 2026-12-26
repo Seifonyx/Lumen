@@ -56,8 +56,7 @@ import LumenCore
     }
 
     private func finished(_ reply: ReplyFinished) {
-        defer { endBackgroundTask() }
-        guard enabled, UIApplication.shared.applicationState != .active else { return }
+        guard enabled, UIApplication.shared.applicationState != .active else { return endBackgroundTask() }
         let content = UNMutableNotificationContent()
         // A temporary chat's words stay out of the lock screen.
         content.title = reply.temporary ? "Temporary chat" : reply.title
@@ -67,7 +66,12 @@ import LumenCore
         content.threadIdentifier = reply.chatID
         content.userInfo = ["chatID": reply.chatID, "accountID": reply.accountID]
         let request = UNNotificationRequest(identifier: "reply-" + reply.chatID, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        // iOS may pause Lumen the moment its background time ends, so that waits until iOS has the notification.
+        let task = backgroundTask
+        Task {
+            try? await UNUserNotificationCenter.current().add(request)
+            if backgroundTask == task { endBackgroundTask() }
+        }
     }
 
     private func endBackgroundTask() {
